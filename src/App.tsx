@@ -5,18 +5,19 @@ import { Hold } from './screens/Hold';
 import { Library } from './screens/Library';
 import { Me } from './screens/Me';
 import { Onboarding } from './screens/Onboarding';
-import { Breathe, SessionRunner, SitScreen, type Launch } from './screens/Practice';
+import { Breathe, MoveScreen, SessionRunner, SitScreen, type Launch } from './screens/Practice';
 import { Today } from './screens/Today';
 
-export type Tab = 'today' | 'breathe' | 'hold' | 'sit' | 'library' | 'me';
+export type Tab = 'today' | 'move' | 'breathe' | 'hold' | 'sit' | 'library' | 'me';
 const TABS: { id: Exclude<Tab, 'me'>; label: string; icon: () => React.JSX.Element }[] = [
   { id: 'today', label: 'Today', icon: Icon.today },
+  { id: 'move', label: 'Move', icon: Icon.move },
   { id: 'breathe', label: 'Breathe', icon: Icon.breathe },
   { id: 'hold', label: 'Hold', icon: Icon.hold },
   { id: 'sit', label: 'Sit', icon: Icon.sit },
   { id: 'library', label: 'Library', icon: Icon.library },
 ];
-const ALL: Tab[] = ['today', 'breathe', 'hold', 'sit', 'library', 'me'];
+const ALL: Tab[] = ['today', 'move', 'breathe', 'hold', 'sit', 'library', 'me'];
 const fromHash = (): Tab => {
   const h = location.hash.slice(1) as Tab;
   return ALL.includes(h) ? h : 'today';
@@ -72,6 +73,7 @@ export default function App() {
   return (
     <div className="app">
       {tab === 'today' && <Today key={dayKey()} onLaunch={setLaunch} onTab={go} />}
+      {tab === 'move' && <MoveScreen onLaunch={setLaunch} />}
       {tab === 'breathe' && <Breathe onLaunch={setLaunch} />}
       {tab === 'hold' && <Hold />}
       {tab === 'sit' && <SitScreen onLaunch={setLaunch} />}

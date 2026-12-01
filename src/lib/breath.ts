@@ -22,9 +22,9 @@ export interface Pattern {
   mins: number[];
 }
 
-const IN = (secs: number, size = 1, label = 'Breathe in'): Phase => ({ label, secs, kind: 'in', size, speak: label === 'Breathe in' ? 'In' : label });
-const OUT = (secs: number, size = 0.42, label = 'Breathe out'): Phase => ({ label, secs, kind: 'out', size, speak: label === 'Breathe out' ? 'Out' : label });
-const HOLD = (secs: number, size: number): Phase => ({ label: 'Hold', secs, kind: 'hold', size, speak: 'Hold' });
+const IN = (secs: number, size = 1, label = 'Breathe in'): Phase => ({ label, secs, kind: 'in', size, speak: label === 'Sip in more' ? 'Sip in a little more.' : 'Breathe in.' });
+const OUT = (secs: number, size = 0.42, label = 'Breathe out'): Phase => ({ label, secs, kind: 'out', size, speak: secs >= 6 ? 'Long, slow breath out.' : 'Breathe out.' });
+const HOLD = (secs: number, size: number): Phase => ({ label: 'Hold', secs, kind: 'hold', size, speak: 'Hold.' });
 
 export const PATTERNS: Pattern[] = [
   {
@@ -107,5 +107,8 @@ export function breathTimeline(p: Pattern, mins: number): Timeline {
       t += ph.secs;
     }
   }
-  return { total: t, segments, prompts: [], ticks: [], bed: 'breath' };
+  // Voice the first two cycles, then let the sound carry it; a cue near the end.
+  const voice = segments.filter((x) => (x.round ?? 1) <= 2).map((x) => ({ at: x.start + 0.15, text: x.speak! }));
+  if (rounds > 3) voice.push({ at: segments.filter((x) => x.round === rounds)[0].start + 0.15, text: 'Last breath.' });
+  return { total: t, segments, prompts: [], ticks: [], bed: 'breath', voice };
 }

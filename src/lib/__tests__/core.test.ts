@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { PATTERNS, breathTimeline, cycleSecs } from '../breath';
 import { co2Table, o2Table, tableTimeline, suggestTable, fmt } from '../tables';
 import { segmentAt, sizeAt } from '../timeline';
-import { renderSession, encodeWav, SR } from '../audio';
+import { renderSession, encodeWav, SR, scheduleVoice } from '../audio';
+import { voiceKey } from '../voicekey';
+import { moveTimeline, MOVES } from '../../content/moves';
+import { existsSync } from 'node:fs';
 import { streak, sanitize, daysThisWeek } from '../store';
 import { SITS, sitTimeline } from '../../content/sits';
 
@@ -110,5 +113,48 @@ describe('saved data', () => {
   });
   it('counts days practised this week', () => {
     expect(daysThisWeek(['2026-12-01', '2026-11-29', '2026-11-20'], '2026-12-01')).toBe(2);
+  });
+});
+
+describe('voice', () => {
+  const all = [
+    ...SITS.flatMap((s) => s.mins.map((m) => sitTimeline(s, m))),
+    ...PATTERNS.flatMap((p) => p.mins.map((m) => breathTimeline(p, m))),
+    tableTimeline(co2Table(200)),
+    tableTimeline(o2Table(200)),
+    moveTimeline(),
+  ];
+  it('has a recorded clip for every spoken line', () => {
+    const missing = all.flatMap((tl) => tl.voice ?? []).filter((v) => !existsSync(`public/voice/${voiceKey(v.text)}.mp3`));
+    expect(missing.map((m) => m.text)).toEqual([]);
+  });
+  it('never lets two voice lines talk over each other', () => {
+    const clips = [{ at: 0, samples: new Float32Array(SR * 5) }, { at: 2, samples: new Float32Array(SR * 2) }, { at: 20, samples: new Float32Array(SR) }];
+    const s = scheduleVoice(clips);
+    expect(s[1].at).toBeGreaterThanOrEqual(5);
+    expect(s[2].at).toBe(20);
+  });
+  it('mixes voice without clipping', () => {
+    const tl = sitTimeline(SITS[0], 3);
+    const out = renderSession(tl, { bed: true, cues: true }, [{ at: 1, samples: new Float32Array(SR * 3).fill(0.9) }]);
+    expect(out.every((x) => Math.abs(x) <= 1)).toBe(true);
+  });
+});
+
+describe('movement', () => {
+  const tl = moveTimeline();
+  it('is five one-minute moves plus a moment of stillness', () => {
+    expect(MOVES).toHaveLength(5);
+    expect(tl.chapters!.slice(0, 5).map((c) => c.end - c.start)).toEqual([60, 60, 60, 60, 60]);
+    expect(tl.total).toBe(304);
+  });
+  it('really is about one hundred jumps', () => {
+    const jump = tl.chapters![4];
+    const beats = tl.ticks.filter((t) => t.kind === 'beat' && t.at >= jump.start && t.at < jump.end).length;
+    expect(beats).toBeGreaterThanOrEqual(95);
+    expect(beats).toBeLessThanOrEqual(105);
+  });
+  it('segments are contiguous', () => {
+    for (let i = 1; i < tl.segments.length; i++) expect(tl.segments[i].start).toBeCloseTo(tl.segments[i - 1].end);
   });
 });

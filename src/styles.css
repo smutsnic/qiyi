@@ -23,6 +23,7 @@
   --c-lilac: #7b5fd6;
   --c-stone: #5d6578;
   --c-coral: #c2385a;
+  --c-leaf: #2c7a4b;
   --radius: 24px;
   --tab-h: 64px;
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -54,7 +55,7 @@ a { color: inherit; }
 
 /* tab bar */
 .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--line); padding-bottom: var(--safe-b); }
-.tabs nav { max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: var(--tab-h); }
+.tabs nav { max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); height: var(--tab-h); }
 .tabs button { background: none; border: 0; display: grid; place-items: center; align-content: center; gap: 3px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .tabs button[aria-current='page'] { color: var(--accent); }
 .tabs svg { width: 26px; height: 26px; }
@@ -191,3 +192,5 @@ table.rounds th { font-weight: 600; color: var(--muted); font-size: 13px; }
 .x { background: rgba(10, 20, 40, .38); }
 .sheet-hero::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(to top, rgba(0,0,0,.34), rgba(0,0,0,0) 70%); pointer-events: none; }
 .sheet-hero > *:not(.art) { z-index: 2; }
+.x { flex: none; }
+.player-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }

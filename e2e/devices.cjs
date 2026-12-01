@@ -90,12 +90,28 @@ async function inView(p, loc, name, where, issues) {
       await p.screenshot({ path: `${OUT}/${slug}-player.png` });
       await p.getByRole('button', { name: 'Pause' }).click();
       await p.getByRole('button', { name: 'End session' }).click();
+      // 2b. move: five exercises with recorded voice
+      await p.getByRole('button', { name: 'Move', exact: true }).click();
+      await checks(p, 'move', issues);
+      await p.locator('.tile').first().click();
+      await p.waitForFunction(() => !document.querySelector('.play')?.disabled, null, { timeout: 15000 });
+      const mv = Number(await p.locator('.player').getAttribute('data-voice'));
+      if (mv < 15) issues.push(`move: only ${mv} voice lines loaded`);
+      await p.getByRole('button', { name: 'Play' }).click();
+      await p.waitForTimeout(1200);
+      if (!(await p.getByText('Shake it out').first().isVisible())) issues.push('move: first exercise not shown');
+      await inView(p, p.getByRole('button', { name: 'Pause' }), 'pause button', 'move player', issues);
+      await checks(p, 'move player', issues);
+      await p.screenshot({ path: `${OUT}/${slug}-move.png` });
+      await p.getByRole('button', { name: 'End session' }).click();
       // 3. sit
       await p.getByRole('button', { name: 'Sit', exact: true }).click();
       await checks(p, 'sit', issues);
       await p.locator('.tile').first().click();
       await p.locator('.sheet').getByRole('button', { name: /^Begin/ }).click();
       await p.waitForFunction(() => !document.querySelector('.play')?.disabled, null, { timeout: 8000 });
+      const sv = Number(await p.locator('.player').getAttribute('data-voice'));
+      if (sv < 5) issues.push(`sit: only ${sv} voice lines loaded`);
       await p.getByRole('button', { name: 'Play' }).click();
       await p.waitForTimeout(1500);
       const prompt = await p.locator('.prompt').textContent();

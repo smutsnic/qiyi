@@ -48,7 +48,8 @@ export function Today({ onLaunch, onTab }: { onLaunch: (l: Launch) => void; onTa
   const s = (id: string, mins: number): Step => ({ key: id, title: sit(id).name, meta: `Sit · ${mins} min`, color: sit(id).color, art: sit(id).art, done: doneRefs.has(id), go: () => onLaunch({ kind: 'sit', id, mins }) });
 
   const steps: Step[] = [];
-  if (part === 'morning') steps.push(b('sigh', 1), s('arrive', 3));
+  const move: Step = { key: 'wake', title: 'Wake the body', meta: 'Move · 5 min', color: 'var(--c-leaf)', art: 'sun', done: doneRefs.has('wake'), go: () => onLaunch({ kind: 'move', id: 'wake', mins: 5 }) };
+  if (part === 'morning') steps.push(move, b('sigh', 1), s('arrive', 3));
   else if (part === 'afternoon') steps.push(b('box', 3));
   else steps.push(b('unwind', 2), s('body', 8));
   if (surfer && part !== 'evening') steps.push(s('paddle', 3));

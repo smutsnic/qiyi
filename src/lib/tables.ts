@@ -36,8 +36,13 @@ export const RECOVERY_SECS = 60;
 export function tableTimeline(rounds: Round[]): Timeline {
   const segments: Segment[] = [];
   const ticks: Timeline['ticks'] = [];
+  const voice: NonNullable<Timeline['voice']> = [];
   let t = 0;
   rounds.forEach((r, i) => {
+    voice.push({ at: t + 1.5, text: i === 0 ? 'Relaxed breathing. Let each breath out be longer than the breath in.' : 'Breathe. Three recovery breaths, then let it go soft.' });
+    if (r.rest >= 16) voice.push({ at: t + r.rest - 11, text: 'Breathe out gently. Then one full, relaxed breath.' });
+    voice.push({ at: t + r.rest + 0.2, text: `Round ${i + 1}. Hold.` });
+    if (r.hold >= 45) voice.push({ at: t + r.rest + Math.round(r.hold / 2), text: 'Halfway. Stay loose.' });
     const n = i + 1;
     segments.push({ kind: 'rest', label: 'Breathe', start: t, end: t + r.rest, size: 0.62, round: n, speak: i === 0 ? 'Relaxed breathing. Exhale longer than you inhale.' : 'Breathe. Three recovery breaths, then relax.' });
     if (r.rest >= 20) ticks.push({ at: t + r.rest - 10, kind: 'tick' });
@@ -48,8 +53,9 @@ export function tableTimeline(rounds: Round[]): Timeline {
     t += r.hold;
   });
   segments.push({ kind: 'rest', label: 'Recover', start: t, end: t + RECOVERY_SECS, size: 0.5, speak: 'Breathe. Table complete. Recovery breaths, then rest.' });
+  voice.push({ at: t + 1.5, text: 'Breathe. The table is complete. Recovery breaths, then rest. No more holds today.' });
   t += RECOVERY_SECS;
-  return { total: t, segments, prompts: [], ticks, bed: 'none' };
+  return { total: t, segments, prompts: [], ticks, bed: 'none', voice };
 }
 
 export const tableMins = (rounds: Round[]) => Math.round((rounds.reduce((a, r) => a + r.rest + r.hold, 0) + RECOVERY_SECS) / 60);

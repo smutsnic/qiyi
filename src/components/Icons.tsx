@@ -7,6 +7,9 @@ export const Icon = {
   breathe: () => (
     <svg viewBox="0 0 24 24" {...P}><path d="M3 9c2.5-2 4.5-2 7 0s4.5 2 7 0 3-1.5 4-1M3 14c2.5-2 4.5-2 7 0s4.5 2 7 0 3-1.5 4-1M3 19c2.5-2 4.5-2 7 0" /></svg>
   ),
+  move: () => (
+    <svg viewBox="0 0 24 24" {...P}><circle cx="12" cy="4.5" r="2" /><path d="M12 7.5v7M12 9.5 6.5 6M12 9.5l5.5-3.5M12 14.5 8.5 21M12 14.5l3.5 6.5" /></svg>
+  ),
   hold: () => (
     <svg viewBox="0 0 24 24" {...P}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
   ),

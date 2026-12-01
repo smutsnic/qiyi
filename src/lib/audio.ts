@@ -72,7 +72,52 @@ function addBed(buf: Float32Array, tl: Timeline) {
   }
 }
 
-export function renderSession(tl: Timeline, opts: { bed: boolean; cues: boolean }): Float32Array {
+export interface VoiceClip {
+  at: number;
+  samples: Float32Array; // mono, at SR
+}
+
+/** Places clips so none overlap: a clip that would talk over the previous one waits for it. */
+export function scheduleVoice(clips: VoiceClip[]): VoiceClip[] {
+  const out: VoiceClip[] = [];
+  let free = 0;
+  for (const c of [...clips].sort((a, b) => a.at - b.at)) {
+    const at = Math.max(c.at, free);
+    out.push({ at, samples: c.samples });
+    free = at + c.samples.length / SR + 0.35;
+  }
+  return out;
+}
+
+function addVoice(buf: Float32Array, clips: VoiceClip[]) {
+  for (const c of scheduleVoice(clips)) {
+    const start = Math.floor(c.at * SR);
+    const len = Math.min(c.samples.length, buf.length - start);
+    if (len <= 0) continue;
+    // duck the bed and cues under the voice, with short ramps
+    const ramp = Math.floor(0.15 * SR);
+    for (let i = -ramp; i < len + ramp; i++) {
+      const j = start + i;
+      if (j < 0 || j >= buf.length) continue;
+      const edge = i < 0 ? -i / ramp : i >= len ? (i - len) / ramp : 0;
+      buf[j] *= 0.45 + 0.55 * Math.min(1, edge);
+    }
+    for (let i = 0; i < len; i++) buf[start + i] += c.samples[i] * 0.85;
+  }
+}
+
+function addBeat(buf: Float32Array, at: number, amp: number) {
+  // a soft wooden knock: a low tone with a fast decay plus a click of noise
+  const start = Math.floor(at * SR);
+  const len = Math.min(buf.length - start, Math.floor(0.12 * SR));
+  const r = rng(start + 3);
+  for (let i = 0; i < len; i++) {
+    const t = i / SR;
+    buf[start + i] += amp * (Math.exp(-t / 0.03) * Math.sin(2 * Math.PI * 520 * t) + 0.4 * Math.exp(-t / 0.006) * r());
+  }
+}
+
+export function renderSession(tl: Timeline, opts: { bed: boolean; cues: boolean }, voice: VoiceClip[] = []): Float32Array {
   const tail = 6;
   const buf = new Float32Array(Math.ceil((tl.total + tail) * SR));
   if (opts.bed && tl.bed !== 'none') addBed(buf, tl);
@@ -89,8 +134,13 @@ export function renderSession(tl: Timeline, opts: { bed: boolean; cues: boolean 
       if (s.kind === 'in' && tl.bed === 'breath') addChime(buf, s.start, 523, 0.05, 0.6);
     }
     for (const p of tl.prompts) if (p.at > 1) addChime(buf, p.at, 392, 0.09, 1.4);
-    for (const k of tl.ticks) addChime(buf, k.at, k.kind === 'pip' ? 880 : 660, k.kind === 'pip' ? 0.12 : 0.07, 0.25);
+    for (const k of tl.ticks) {
+      if (k.kind === 'beat') addBeat(buf, k.at, 0.16);
+      else addChime(buf, k.at, k.kind === 'pip' ? 880 : 660, k.kind === 'pip' ? 0.12 : 0.07, 0.25);
+    }
+    if (tl.chapters) for (const c of tl.chapters.slice(1)) addChime(buf, c.start, 392, 0.22, 1.6);
   }
+  if (voice.length) addVoice(buf, voice);
   addChime(buf, tl.total, 196, 0.34, 3.2);
   addChime(buf, tl.total + 0.05, 294, 0.14, 3);
   // soft limiter

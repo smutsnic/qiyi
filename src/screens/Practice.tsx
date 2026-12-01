@@ -5,10 +5,28 @@ import { Chips, Sheet } from '../components/Sheet';
 import { PATTERNS, breathTimeline, type Pattern } from '../lib/breath';
 import { SITS, sitTimeline, type Sit } from '../content/sits';
 import { logSession, setLastFeel } from '../lib/store';
+import { MOVES, moveTimeline } from '../content/moves';
 
-export type Launch = { kind: 'breathe'; id: string; mins: number } | { kind: 'sit'; id: string; mins: number };
+export type Launch = { kind: 'breathe'; id: string; mins: number } | { kind: 'sit'; id: string; mins: number } | { kind: 'move'; id: 'wake'; mins: 5 };
 
 export function SessionRunner({ launch, onDone }: { launch: Launch; onDone: () => void }) {
+  if (launch.kind === 'move') {
+    const tl = moveTimeline();
+    return (
+      <Player
+        title="Wake the body"
+        color="var(--c-leaf)"
+        mode="move"
+        timeline={tl}
+        onClose={onDone}
+        onLog={({ secs }) => logSession({ kind: 'move', ref: 'wake', secs })}
+        onComplete={({ feel }) => {
+          if (feel) setLastFeel(feel);
+          onDone();
+        }}
+      />
+    );
+  }
   if (launch.kind === 'breathe') {
     const p = PATTERNS.find((x) => x.id === launch.id)!;
     return (
@@ -111,6 +129,30 @@ export function SitScreen({ onLaunch }: { onLaunch: (l: Launch) => void }) {
         ))}
       </div>
       {open && <DetailSheet item={open} kind="sit" onClose={() => setOpen(null)} onStart={(m) => { onLaunch({ kind: 'sit', id: open.id, mins: m }); setOpen(null); }} />}
+    </main>
+  );
+}
+
+export function MoveScreen({ onLaunch }: { onLaunch: (l: Launch) => void }) {
+  return (
+    <main className="screen">
+      <div className="head"><div><h1>Move</h1><p className="sub">Five minutes to get the blood flowing</p></div></div>
+      <button className="tile big" onClick={() => onLaunch({ kind: 'move', id: 'wake', mins: 5 })}>
+        <Art kind="sun" color="var(--c-leaf)" />
+        <span className="meta">Traditional Chinese morning practice</span>
+        <h3 style={{ fontSize: 28 }}>Wake the body</h3>
+        <span className="meta">5 moves · 1 minute each</span>
+        <span className="btn white" style={{ position: 'absolute', right: 16, bottom: 16, minHeight: 44, padding: '8px 18px', fontSize: 15, zIndex: 2 }} aria-hidden="true">Start</span>
+      </button>
+      <ol className="stack" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>
+        {MOVES.map((m, i) => (
+          <li key={m.id} className="list-row" style={{ gridTemplateColumns: '2.2em minmax(0, 1fr)' }}>
+            <b className="display" style={{ fontSize: 22, color: 'var(--c-leaf)' }}>{i + 1}</b>
+            <span><b>{m.title}</b><br /><span className="small">{m.detail}</span></span>
+          </li>
+        ))}
+      </ol>
+      <p className="small">Shaking and arm swinging are classic qigong warm-ups. Hold up the sky and Hands climb the feet come from the Ba Duan Jin, the Eight Brocades, practised in parks across China for centuries. Move within a comfortable range; skip or soften anything that hurts.</p>
     </main>
   );
 }

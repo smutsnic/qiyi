@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Timeline } from '../lib/timeline';
 import { promptAt, segmentAt, sizeAt } from '../lib/timeline';
-import { buzz, encodeWav, primeSpeech, renderSession, speak } from '../lib/audio';
+import { buzz, encodeWav, primeSpeech, renderSession, speak, type VoiceClip } from '../lib/audio';
+import { loadVoice } from '../lib/voice';
+import { chapterAt } from '../lib/timeline';
+import { Figure } from './Figure';
 import RenderWorker from '../lib/render.worker?worker';
 
 /** Render off the main thread so the UI never freezes; fall back if workers fail. */
-function renderWav(tl: Timeline, opts: { bed: boolean; cues: boolean }): Promise<Blob> {
+function renderWav(tl: Timeline, opts: { bed: boolean; cues: boolean }, voice: VoiceClip[]): Promise<Blob> {
   return new Promise((resolve) => {
-    const fallback = () => resolve(encodeWav(renderSession(tl, opts)));
+    const fallback = () => resolve(encodeWav(renderSession(tl, opts, voice)));
     try {
       const w = new RenderWorker();
       w.onmessage = (e: MessageEvent<Blob>) => {
@@ -18,7 +21,7 @@ function renderWav(tl: Timeline, opts: { bed: boolean; cues: boolean }): Promise
         w.terminate();
         fallback();
       };
-      w.postMessage({ tl, opts });
+      w.postMessage({ tl, opts, voice });
     } catch {
       fallback();
     }
@@ -29,7 +32,7 @@ import { plural, useData } from '../lib/store';
 import { Icon } from './Icons';
 import { Layer } from './Layer';
 
-export type PlayerMode = 'breathe' | 'sit' | 'table';
+export type PlayerMode = 'breathe' | 'sit' | 'table' | 'move';
 
 interface Props {
   title: string;
@@ -53,6 +56,9 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
   const [segI, setSegI] = useState(-1);
   const [sec, setSec] = useState(0);
   const [prompt, setPrompt] = useState<string>('');
+  const [chapterI, setChapterI] = useState(0);
+  const [voiceCount, setVoiceCount] = useState(0);
+  const lastChapter = useRef(-1);
   const [eyes, setEyes] = useState(false);
   const [feel, setFeel] = useState<number | undefined>();
   const [early, setEarlyState] = useState<Set<number>>(new Set());
@@ -69,12 +75,14 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
   const lastSeg = useRef(-1);
   const lastPrompt = useRef('');
   const wake = useRef<{ release: () => Promise<void> } | null>(null);
-  const silent = !settings.cues && !settings.bed;
+  const silent = !settings.cues && !settings.bed && !settings.voice;
+  // live speech is only a fallback for when the recorded voice could not load (e.g. first use offline)
+  const [liveVoice, setLiveVoice] = useState(false);
   const statusRef = useRef<Status>('loading');
   statusRef.current = status;
   const finished = useRef(false);
   const finishRef = useRef<() => void>(() => {});
-  const guided = settings.voice && mode !== 'breathe';
+  const guided = liveVoice && mode !== 'breathe';
   const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Render the whole session to audio up front so it keeps playing with the screen locked.
@@ -85,7 +93,15 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
         setStatus('ready');
         return;
       }
-      const wav = await renderWav(tl, { bed: settings.bed, cues: settings.cues });
+      let clips: VoiceClip[] = [];
+      if (settings.voice && tl.voice?.length) {
+        const v = await loadVoice(tl);
+        clips = v.clips;
+        setVoiceCount(clips.length);
+        if (!clips.length) setLiveVoice(true);
+      }
+      if (cancelled) return;
+      const wav = await renderWav(tl, { bed: settings.bed, cues: settings.cues }, clips);
       if (cancelled) return;
       urlRef.current = URL.createObjectURL(wav);
       const a = new Audio(urlRef.current);
@@ -147,7 +163,12 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
         return;
       }
       const { index, seg, progress } = segmentAt(tl, t);
-      const size = mode === 'sit' ? 0.55 + 0.05 * Math.sin((t * 2 * Math.PI) / 11) : mode === 'table' ? (seg.kind === 'hold' ? 0.5 : 0.5 + 0.1 * Math.sin((t * 2 * Math.PI) / 8)) : sizeAt(tl, t);
+      const ch = chapterAt(tl, t);
+      if (ch && ch.index !== lastChapter.current) {
+        lastChapter.current = ch.index;
+        setChapterI(ch.index);
+      }
+      const size = mode === 'move' ? sizeAt(tl, t) : mode === 'sit' ? 0.55 + 0.05 * Math.sin((t * 2 * Math.PI) / 11) : mode === 'table' ? (seg.kind === 'hold' ? 0.5 : 0.5 + 0.1 * Math.sin((t * 2 * Math.PI) / 8)) : sizeAt(tl, t);
       if (orbRef.current) {
         if (calm) orbRef.current.style.opacity = (0.35 + 0.65 * size).toFixed(3);
         else orbRef.current.style.transform = `scale(${size.toFixed(4)})`;
@@ -161,14 +182,14 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
         setSegI(index);
         if (index > 0 || t < 1) {
           if (settings.haptics) buzz(seg.kind === 'hold' ? [40, 60, 40] : 30);
-          if (settings.voice && seg.speak && (mode === 'table' || (mode === 'breathe' && seg.round === 1))) speak(seg.speak);
+          if (liveVoice && seg.speak && (mode === 'table' || (mode === 'breathe' && seg.round === 1))) speak(seg.speak);
         }
       }
       const p = promptAt(tl, t);
       if (p && p.text !== lastPrompt.current) {
         lastPrompt.current = p.text;
         setPrompt(p.text);
-        if (settings.voice) speak(p.text);
+        if (liveVoice) speak(p.text);
       }
       setSec(Math.floor(t));
       raf = requestAnimationFrame(loop);
@@ -179,7 +200,7 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
   }, [status]);
 
   async function play() {
-    if (settings.voice) primeSpeech();
+    if (liveVoice) primeSpeech();
     const a = audioRef.current;
     if (a) {
       try {
@@ -287,11 +308,13 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
 
   return (
     <Layer>
-    <div className="player" role="dialog" aria-modal="true" aria-label={title} style={{ background: mode === 'table' && seg.kind === 'hold' && status === 'playing' ? '#0f1a33' : color }}>
+    <div className="player" data-voice={voiceCount} role="dialog" aria-modal="true" aria-label={title} style={{ background: mode === 'table' && seg.kind === 'hold' && status === 'playing' ? '#0f1a33' : color }}>
       <div className="player-top">
-        <button className="btn light" style={{ minHeight: 44, padding: '8px 14px', fontSize: 15 }} onClick={() => setEyes(true)} disabled={status !== 'playing'} aria-label="Eyes closed mode: darken the screen">
-          <Icon.eye /> Eyes closed
-        </button>
+        {mode === 'move' ? <span style={{ width: 44 }} /> : (
+          <button className="btn light" style={{ minHeight: 44, padding: '8px 14px', fontSize: 15 }} onClick={() => setEyes(true)} disabled={status !== 'playing'} aria-label="Eyes closed mode: darken the screen">
+            <Icon.eye /> Eyes closed
+          </button>
+        )}
         <span className="display" style={{ fontSize: 17, opacity: 0.95 }}>{title}</span>
         <button className="x" onClick={endEarly} aria-label="End session">×</button>
       </div>
@@ -305,11 +328,22 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
             </svg>
             <div className="orb" ref={orbRef} style={{ transform: calm ? 'scale(.8)' : 'scale(.45)' }} />
             <div style={{ position: 'relative', display: 'grid', gap: 2 }}>
-              <span className="phase" aria-live="polite">{label}</span>
-              {showCount && status === 'playing' && <span className="count" style={{ color: '#1d2231' }}>{mode === 'table' ? fmt(segLeft) : segLeft}</span>}
+              {mode === 'move' ? <Figure pose={(tl.chapters?.[chapterI]?.figure ?? 'shake') as never} /> : <span className="phase" aria-live="polite">{label}</span>}
+              {showCount && mode !== 'move' && status === 'playing' && <span className="count" style={{ color: '#1d2231' }}>{mode === 'table' ? fmt(segLeft) : segLeft}</span>}
             </div>
           </div>
-          {mode === 'sit' && <p className="prompt" aria-live="polite">{status === 'ready' ? (guided ? 'Press play, turn your phone face down and close your eyes.' : 'Press play, lock your phone and close your eyes. Bells will guide you.') : prompt}</p>}
+          {mode === 'move' && tl.chapters && (() => {
+            const ch = tl.chapters[chapterI];
+            const next = tl.chapters[chapterI + 1];
+            return (
+              <div style={{ display: 'grid', gap: 8, justifyItems: 'center', marginTop: 16 }}>
+                <p className="display" style={{ fontSize: 'clamp(24px, 6vw, 32px)' }}>{status === 'ready' ? 'Five moves, one minute each' : ch.title}</p>
+                <p style={{ opacity: 0.92, maxWidth: '32ch' }}>{status === 'ready' ? 'Stand up with a little space around you. Press play; the voice and the beat will lead.' : ch.detail}</p>
+                {status !== 'ready' && <p className="count" style={{ fontSize: 15 }}>{fmt(Math.max(0, ch.end - sec))} left{next && next.title !== 'Stand still' ? ` · next: ${next.title}` : ''}</p>}
+              </div>
+            );
+          })()}
+          {mode === 'sit' && <p className="prompt" aria-live="polite">{status === 'ready' ? (guided ? 'Press play, turn your phone face down and close your eyes.' : settings.voice ? 'Press play, lock your phone and close your eyes. The voice will guide you.' : 'Press play, lock your phone and close your eyes. Bells will guide you.') : prompt}</p>}
           {mode === 'table' && status === 'playing' && (
             <div className="table-info" style={{ marginTop: 22, display: 'grid', gap: 6 }}>
               <p className="display" style={{ fontSize: 20 }}>Round {seg.round ?? holds} of {holds}</p>

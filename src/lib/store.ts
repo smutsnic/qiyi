@@ -6,7 +6,7 @@ export type When = 'morning' | 'surf' | 'evening';
 export interface SessionLog {
   date: string;
   at: number;
-  kind: 'breathe' | 'sit' | 'table' | 'pb';
+  kind: 'breathe' | 'sit' | 'table' | 'pb' | 'move';
   ref: string;
   secs: number;
   feel?: number;

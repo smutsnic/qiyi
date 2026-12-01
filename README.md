@@ -11,13 +11,14 @@ A personal practice app in the spirit of Headspace, built for a big-wave surfer 
 | Tab | What it does |
 | --- | --- |
 | Today | A short plan for the time of day and your goals, an intention, the day's quote and a flow check-in after surfing. |
+| Move | *Wake the body*: five one-minute movements from Chinese morning practice (shaking, arm swings, Hold up the sky, Hands climb the feet, one hundred jumps), voice-led with a beat. |
 | Breathe | Balance (coherent 5.5/5.5), Reset (physiological sigh), Focus (box), Unwind (4-7-8), Breathe-up (before holds). |
 | Hold | Breath-hold training on dry land: safety briefing, a personal-best test with first-contraction marking, CO2 and O2 tables built from your best, one table a day, alternating. |
-| Sit | Arrive, Paddle-out primer, Hold-down rehearsal, Body scan, Open awareness, Silence. |
+| Sit | Arrive, Car park primer, Hold-down rehearsal, Breath by breath (anapanasati), Loving-kindness (metta), Greenlights, The Source, The Wave, Body scan, Open awareness, Silence. |
 | Library | Short sourced quotes (Rick Rubin, Alan Watts, Matthew McConaughey), links to full talks, and your own snippets with YouTube timestamps. |
 
 ### Designed for less screen time
-- Every session is rendered to one audio file before it starts. The phone can be locked or face down and the practice keeps going.
+- Every session is rendered to one audio file before it starts, with the spoken guidance mixed in. The phone can be locked and the voice keeps guiding you.
 - *Eyes closed* turns the screen black mid-session.
 - Sessions end with "now put the phone down", not more suggestions. There is no feed.
 
@@ -39,3 +40,17 @@ node e2e/devices.cjs   # smoke test across 25 device profiles (needs preview run
 ```
 
 Pushing to `main` runs the tests and deploys to GitHub Pages.
+
+### Voice
+Spoken lines are pre-recorded clips in `public/voice/`, one per line, named by a hash of the text. After changing any guidance text, re-record only the new lines:
+
+```sh
+pip install piper-tts            # plus ffmpeg
+scripts/make-voice.sh path/to/en-us-ryan-medium.onnx 1.15
+node --experimental-strip-types scripts/render-sample.ts sit:wave:8 wave.wav   # listen to a full session
+```
+
+The current voice (Piper, *Ryan*) is licensed CC BY-NC-SA 4.0: fine for personal use, not for a paid app. See `public/voice/ATTRIBUTION.txt`.
+
+### Content
+Guided meditations are original scripts inspired by Buddhist practice, Rick Rubin's *The Creative Act*, Alan Watts and Matthew McConaughey's *Greenlights*, with short attributed quotes only.

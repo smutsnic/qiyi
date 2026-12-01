@@ -22,9 +22,34 @@ export interface Timeline {
   total: number;
   segments: Segment[];
   prompts: Prompt[];
-  /** extra cue tones: soft ticks, countdown pips */
-  ticks: { at: number; kind: 'tick' | 'pip' }[];
+  /** extra cue tones: soft ticks, countdown pips, movement beats */
+  ticks: { at: number; kind: 'tick' | 'pip' | 'beat' }[];
   bed: 'breath' | 'ocean' | 'none';
+  /** spoken lines, pre-recorded and mixed into the session audio */
+  voice?: VoiceLine[];
+  /** named parts of a session, e.g. each exercise in a movement routine */
+  chapters?: Chapter[];
+}
+
+export interface VoiceLine {
+  at: number;
+  text: string;
+}
+
+export interface Chapter {
+  start: number;
+  end: number;
+  title: string;
+  detail: string;
+  figure: string;
+}
+
+export function chapterAt(tl: Timeline, t: number): { ch: Chapter; index: number } | null {
+  const chs = tl.chapters;
+  if (!chs?.length) return null;
+  let i = 0;
+  while (i < chs.length - 1 && t >= chs[i].end) i++;
+  return { ch: chs[i], index: i };
 }
 
 export function segmentAt(tl: Timeline, t: number): { seg: Segment; index: number; progress: number } {
