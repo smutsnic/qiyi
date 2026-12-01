@@ -71,11 +71,11 @@ export function Today({ onLaunch, onTab }: { onLaunch: (l: Launch) => void; onTa
         </div>
         <div className="row" style={{ flexWrap: 'nowrap' }}>
           <span className="pill" aria-label={`${st} day streak`} style={{ color: st ? 'var(--accent)' : 'var(--muted)' }}><span style={{ width: 18, height: 18, display: 'inline-flex' }}><Icon.flame /></span>{st}</span>
-          <button onClick={() => onTab('me')} aria-label="Me: progress and settings" style={{ width: 44, height: 44, borderRadius: '50%', border: '1px solid var(--line)', background: 'var(--surface)', display: 'grid', placeItems: 'center', cursor: 'pointer', padding: 10 }}><Icon.me /></button>
+          <button onClick={() => onTab('me')} aria-label="Me: progress and settings" style={{ flex: 'none', width: 44, height: 44, borderRadius: '50%', border: '1px solid var(--line)', background: 'var(--surface)', display: 'grid', placeItems: 'center', cursor: 'pointer', padding: 10 }}><Icon.me /></button>
         </div>
       </div>
 
-      <section className="card stack" aria-label="Today's intention">
+      <section className="card stack">
         <span className="small" style={{ fontWeight: 600 }}>Today’s intention</span>
         {editing ? (
           <form className="row" style={{ flexWrap: 'nowrap' }} onSubmit={(e) => { e.preventDefault(); update((x) => void (x.intentions[today] = intent.trim())); setEditing(!intent.trim()); }}>

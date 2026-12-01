@@ -59,7 +59,7 @@ function PreCheck({ onGo, onCancel, title }: { onGo: () => void; onCancel: () =>
         ))}
       </div>
       <p className="small">Lie down if you can. Close your eyes during holds; sound will guide you. Your phone can be locked.</p>
-      <button className="btn block" disabled={!ok.every(Boolean)} onClick={onGo}>Begin</button>
+      <div className="sheet-cta"><button className="btn block" disabled={!ok.every(Boolean)} onClick={onGo}>Begin</button></div>
     </Sheet>
   );
 }
@@ -303,9 +303,9 @@ export function Hold() {
                 </table>
               </div>
               <p className="small">Built from your best of {fmt(pb)}. Holds are exhale-relaxed, not packed. If a hold feels wrong, breathe. That is always the right call.</p>
-              <button className="btn block" disabled={trainedToday} onClick={() => { setCheck(open); setOpen(null); }}>
+              <div className="sheet-cta"><button className="btn block" disabled={trainedToday} onClick={() => { setCheck(open); setOpen(null); }}>
                 {trainedToday ? 'Already trained today' : `Begin · ${tableMins(TABLES[open].make(pb))} min`}
-              </button>
+              </button></div>
             </>
           ) : (
             <button className="btn block" onClick={() => { setOpen(null); setPbTest(true); }}>Find your baseline first</button>

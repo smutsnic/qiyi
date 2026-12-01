@@ -54,8 +54,8 @@ function DetailSheet({ item, kind, onClose, onStart }: { item: Pattern | Sit; ki
         <span className="small" style={{ fontWeight: 600 }}>Length</span>
         <Chips label="Length" items={options.map((m) => ({ v: m, t: `${m} min` }))} value={mins} onChange={setMins} />
       </div>
-      <button className="btn block" onClick={() => onStart(mins)}>Begin</button>
       <p className="small">Plays as sound, so you can lock your phone or turn it face down.</p>
+      <div className="sheet-cta"><button className="btn block" onClick={() => onStart(mins)}>Begin · {mins} min</button></div>
     </Sheet>
   );
 }

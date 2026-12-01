@@ -234,12 +234,12 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
           </div>
           {mode === 'sit' && <p className="prompt" aria-live="polite">{status === 'ready' ? 'Find a comfortable seat. Press play, then close your eyes.' : prompt}</p>}
           {mode === 'table' && status === 'playing' && (
-            <div style={{ marginTop: 22, display: 'grid', gap: 6 }}>
+            <div className="table-info" style={{ marginTop: 22, display: 'grid', gap: 6 }}>
               <p className="display" style={{ fontSize: 20 }}>Round {seg.round ?? holds} of {holds}</p>
               <p style={{ opacity: 0.85 }}>{seg.kind === 'hold' ? 'Stay loose. Stop whenever you need to.' : nextHold ? `Next hold ${fmt(nextHold.end - nextHold.start)}` : 'Recovery breaths. You are done.'}</p>
             </div>
           )}
-          {mode === 'breathe' && status === 'ready' && <p style={{ marginTop: 24, opacity: 0.9, maxWidth: '30ch' }}>Follow the circle. Grow with it as you breathe in, soften as it shrinks.</p>}
+          {mode === 'breathe' && status === 'ready' && <p className="hint" style={{ marginTop: 24, opacity: 0.9, maxWidth: '30ch' }}>Follow the circle. Grow with it as you breathe in, soften as it shrinks.</p>}
         </div>
       </div>
 
