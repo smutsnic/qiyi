@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -31,10 +31,22 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      # Also publish to the gh-pages branch, so the site updates whichever
+      # Pages source is chosen in Settings (GitHub Actions or the gh-pages branch).
+      - name: Publish to gh-pages branch
+        run: |
+          touch dist/.nojekyll
+          cd dist
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Publish ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" gh-pages
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # Only succeeds when Settings > Pages > Source is "GitHub Actions"; the gh-pages branch covers the other case.
+    continue-on-error: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
