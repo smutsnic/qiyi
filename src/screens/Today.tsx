@@ -1,0 +1,130 @@
+import { useState } from 'react';
+import { Art } from '../components/Art';
+import { Icon } from '../components/Icons';
+import { quoteOfDay } from '../content/words';
+import { SITS } from '../content/sits';
+import { PATTERNS } from '../lib/breath';
+import { currentPb, dayKey, streak, update, useData } from '../lib/store';
+import { suggestTable } from '../lib/tables';
+import type { Launch } from './Practice';
+import type { Tab } from '../App';
+
+interface Step {
+  key: string;
+  title: string;
+  meta: string;
+  color: string;
+  art: Parameters<typeof Art>[0]['kind'];
+  done: boolean;
+  go: () => void;
+}
+
+export function Today({ onLaunch, onTab }: { onLaunch: (l: Launch) => void; onTab: (t: Tab) => void }) {
+  const d = useData();
+  const today = dayKey();
+  const h = new Date().getHours();
+  const part = h < 11 ? 'morning' : h < 17 ? 'afternoon' : 'evening';
+  const hello = part === 'morning' ? 'Good morning' : part === 'afternoon' ? 'Good afternoon' : 'Good evening';
+  const doneRefs = new Set(d.sessions.filter((s) => s.date === today).map((s) => s.ref));
+  const days = d.sessions.map((s) => s.date);
+  const st = streak(days, today);
+  const q = quoteOfDay();
+  const goals = new Set(d.goals);
+  const pb = currentPb(d);
+  const [intent, setIntent] = useState(d.intentions[today] ?? '');
+  const [editing, setEditing] = useState(!d.intentions[today]);
+  const flowToday = d.flow.find((f) => f.date === today);
+  const [rating, setRating] = useState<number | undefined>(flowToday?.rating);
+  const [note, setNote] = useState(flowToday?.note ?? '');
+
+  const pat = (id: string) => PATTERNS.find((p) => p.id === id)!;
+  const sit = (id: string) => SITS.find((s) => s.id === id)!;
+  const b = (id: string, mins: number): Step => ({ key: id, title: pat(id).name, meta: `Breathe · ${mins} min`, color: pat(id).color, art: pat(id).art, done: doneRefs.has(id), go: () => onLaunch({ kind: 'breathe', id, mins }) });
+  const s = (id: string, mins: number): Step => ({ key: id, title: sit(id).name, meta: `Sit · ${mins} min`, color: sit(id).color, art: sit(id).art, done: doneRefs.has(id), go: () => onLaunch({ kind: 'sit', id, mins }) });
+
+  const steps: Step[] = [];
+  if (part === 'morning') steps.push(b('sigh', 1), s('arrive', 3));
+  else if (part === 'afternoon') steps.push(b('box', 3));
+  else steps.push(b('unwind', 2), s('body', 8));
+  if (goals.has('flow') || d.when.includes('surf')) steps.push(s('paddle', 5));
+  if (goals.has('hold')) {
+    const trainedToday = d.tables.some((t) => t.date === today) || d.pbs.some((p) => p.date === today);
+    const sug = suggestTable(d.tables.filter((t) => t.completed), today);
+    steps.push({
+      key: 'hold',
+      title: !d.safetyAck ? 'Breath-hold safety' : !pb ? 'Find your baseline' : trainedToday || sug === 'rest' ? 'Rest day for holds' : sug === 'co2' ? 'CO2 table' : 'O2 table',
+      meta: !d.safetyAck ? 'Read before training · 2 min' : !pb ? 'Personal-best test · 4 min' : trainedToday ? 'Done for today' : 'Hold training · on land',
+      color: 'var(--c-night)',
+      art: 'ripple',
+      done: trainedToday,
+      go: () => onTab('hold'),
+    });
+  }
+  const left = steps.filter((x) => !x.done).length;
+
+  return (
+    <main className="screen">
+      <div className="head">
+        <div>
+          <h1>{hello}{d.name ? `, ${d.name}` : ''}</h1>
+          <p className="sub">{left ? `${left} small ${left === 1 ? 'thing' : 'things'} for today, then live it.` : 'All done today. Go live it.'}</p>
+        </div>
+        <div className="row" style={{ flexWrap: 'nowrap' }}>
+          <span className="pill" aria-label={`${st} day streak`} style={{ color: st ? 'var(--accent)' : 'var(--muted)' }}><span style={{ width: 18, height: 18, display: 'inline-flex' }}><Icon.flame /></span>{st}</span>
+          <button onClick={() => onTab('me')} aria-label="Me: progress and settings" style={{ width: 44, height: 44, borderRadius: '50%', border: '1px solid var(--line)', background: 'var(--surface)', display: 'grid', placeItems: 'center', cursor: 'pointer', padding: 10 }}><Icon.me /></button>
+        </div>
+      </div>
+
+      <section className="card stack" aria-label="Today's intention">
+        <span className="small" style={{ fontWeight: 600 }}>Today’s intention</span>
+        {editing ? (
+          <form className="row" style={{ flexWrap: 'nowrap' }} onSubmit={(e) => { e.preventDefault(); update((x) => void (x.intentions[today] = intent.trim())); setEditing(!intent.trim()); }}>
+            <input type="text" id="intent" value={intent} onChange={(e) => setIntent(e.target.value)} placeholder="Today I want to…" aria-label="Today's intention" />
+            <button className="btn" style={{ minHeight: 48, padding: '10px 18px' }} type="submit">Set</button>
+          </form>
+        ) : (
+          <button onClick={() => setEditing(true)} style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', cursor: 'pointer' }} aria-label="Edit intention">
+            <p className="quote">{d.intentions[today]}</p>
+          </button>
+        )}
+      </section>
+
+      <div className="section-title"><h2>Your practice</h2><span className="small">{part === 'morning' ? 'Morning' : part === 'afternoon' ? 'Midday reset' : 'Evening'}</span></div>
+      <div className="stack">
+        {steps.map((x, i) => (
+          <button key={x.key} className="tile" style={{ minHeight: i === 0 ? 168 : 112, opacity: x.done ? 0.62 : 1 }} onClick={x.go}>
+            <Art kind={x.art} color={x.color} />
+            {x.done && <span className="pill" style={{ position: 'absolute', top: 14, left: 14, color: 'var(--ink)' }}><span style={{ width: 14, height: 14, display: 'inline-flex' }}><Icon.check /></span>Done</span>}
+            <h3 style={{ fontSize: i === 0 ? 26 : 21 }}>{x.title}</h3>
+            <span className="meta">{x.meta}</span>
+          </button>
+        ))}
+      </div>
+
+      <section className="card stack" aria-label="Words for today">
+        <span className="small" style={{ fontWeight: 600 }}>Words for today</span>
+        <p className="quote">“{q.text}”</p>
+        <p className="small"><b style={{ color: 'var(--ink)' }}>{q.who}</b> · {q.source}</p>
+      </section>
+
+      {(goals.has('flow') || d.when.includes('surf')) && (
+        <section className="card stack" aria-label="Flow check-in">
+          <div>
+            <h3>Surfed today?</h3>
+            <p className="sub">How much were you in flow? Over time this shows which practices help.</p>
+          </div>
+          <div className="rating" role="group" aria-label="Flow rating 1 to 5">
+            {[1, 2, 3, 4, 5].map((n) => <button key={n} aria-pressed={rating === n} onClick={() => setRating(n)}>{n}</button>)}
+          </div>
+          <div className="row small" style={{ justifyContent: 'space-between' }}><span>Fighting it</span><span>Fully in it</span></div>
+          <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Conditions, a moment you remember (optional)" aria-label="Flow note" />
+          <button className="btn ghost" disabled={!rating} onClick={() => update((x) => { x.flow = x.flow.filter((f) => f.date !== today); x.flow.push({ date: today, rating: rating!, note: note.trim() || undefined }); })}>
+            {flowToday ? 'Update check-in' : 'Save check-in'}
+          </button>
+        </section>
+      )}
+
+      <p className="small" style={{ textAlign: 'center', padding: '8px 0' }}>That’s everything. Qi Yi works best closed.</p>
+    </main>
+  );
+}

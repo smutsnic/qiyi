@@ -1,0 +1,62 @@
+import type { Segment, Timeline } from './timeline';
+
+export interface Round {
+  rest: number;
+  hold: number;
+}
+
+const r5 = (s: number) => Math.round(s / 5) * 5;
+
+/**
+ * CO2 table: the hold stays the same while the rest between holds shrinks.
+ * Trains tolerance to the urge to breathe. Hold is half of your personal best.
+ */
+export function co2Table(pb: number): Round[] {
+  const hold = Math.max(15, r5(pb * 0.5));
+  return Array.from({ length: 8 }, (_, i) => ({ rest: Math.max(15, 120 - i * 15), hold }));
+}
+
+/**
+ * O2 table: the rest stays at two minutes while the hold grows from
+ * about half to about 80% of your personal best. Trains low-oxygen tolerance.
+ */
+export function o2Table(pb: number): Round[] {
+  const lo = pb * 0.5;
+  const hi = pb * 0.8;
+  return Array.from({ length: 8 }, (_, i) => ({ rest: 120, hold: Math.max(15, r5(lo + ((hi - lo) * i) / 7)) }));
+}
+
+export const RECOVERY_SECS = 60;
+
+export function tableTimeline(rounds: Round[]): Timeline {
+  const segments: Segment[] = [];
+  const ticks: Timeline['ticks'] = [];
+  let t = 0;
+  rounds.forEach((r, i) => {
+    const n = i + 1;
+    segments.push({ kind: 'rest', label: 'Breathe', start: t, end: t + r.rest, size: 0.62, round: n, speak: i === 0 ? 'Relaxed breathing. Round one begins soon.' : 'Breathe. Recovery breaths.' });
+    if (r.rest >= 20) ticks.push({ at: t + r.rest - 10, kind: 'tick' });
+    for (const k of [3, 2, 1]) ticks.push({ at: t + r.rest - k, kind: 'pip' });
+    t += r.rest;
+    segments.push({ kind: 'hold', label: 'Hold', start: t, end: t + r.hold, size: 0.62, round: n, speak: `Round ${n}. Hold.` });
+    for (let s = 30; s < r.hold; s += 30) ticks.push({ at: t + s, kind: 'tick' });
+    t += r.hold;
+  });
+  segments.push({ kind: 'rest', label: 'Recover', start: t, end: t + RECOVERY_SECS, size: 0.5, speak: 'Breathe. Table complete. Recovery breaths, then rest.' });
+  t += RECOVERY_SECS;
+  return { total: t, segments, prompts: [], ticks, bed: 'none' };
+}
+
+export const tableMins = (rounds: Round[]) => Math.round((rounds.reduce((a, r) => a + r.rest + r.hold, 0) + RECOVERY_SECS) / 60);
+
+export const fmt = (s: number) => {
+  s = Math.max(0, Math.round(s));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** Which table to suggest today: alternate types, never two tables on one day. */
+export function suggestTable(history: { date: string; table: 'co2' | 'o2' }[], today: string): 'co2' | 'o2' | 'rest' {
+  if (history.some((h) => h.date === today)) return 'rest';
+  const last = history[history.length - 1];
+  return last?.table === 'co2' ? 'o2' : 'co2';
+}
