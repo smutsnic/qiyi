@@ -1,10 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Timeline } from '../lib/timeline';
 import { promptAt, segmentAt, sizeAt } from '../lib/timeline';
-import { buzz, encodeWav, renderSession, speak } from '../lib/audio';
+import { buzz, encodeWav, primeSpeech, renderSession, speak } from '../lib/audio';
+import RenderWorker from '../lib/render.worker?worker';
+
+/** Render off the main thread so the UI never freezes; fall back if workers fail. */
+function renderWav(tl: Timeline, opts: { bed: boolean; cues: boolean }): Promise<Blob> {
+  return new Promise((resolve) => {
+    const fallback = () => resolve(encodeWav(renderSession(tl, opts)));
+    try {
+      const w = new RenderWorker();
+      w.onmessage = (e: MessageEvent<Blob>) => {
+        resolve(e.data);
+        w.terminate();
+      };
+      w.onerror = () => {
+        w.terminate();
+        fallback();
+      };
+      w.postMessage({ tl, opts });
+    } catch {
+      fallback();
+    }
+  });
+}
 import { fmt } from '../lib/tables';
-import { useData } from '../lib/store';
+import { plural, useData } from '../lib/store';
 import { Icon } from './Icons';
+import { Layer } from './Layer';
 
 export type PlayerMode = 'breathe' | 'sit' | 'table';
 
@@ -14,6 +37,9 @@ interface Props {
   timeline: Timeline;
   mode: PlayerMode;
   onClose: () => void;
+  /** called once when the session reaches its end, even with the screen locked */
+  onLog?: (r: { early: number; secs: number; complete: boolean }) => void;
+  /** called when the person leaves the end screen */
   onComplete: (r: { feel?: number; early: number }) => void;
   /** skip the end screen (used when chaining into another step) */
   chain?: boolean;
@@ -21,7 +47,7 @@ interface Props {
 
 type Status = 'loading' | 'ready' | 'playing' | 'paused' | 'done';
 
-export function Player({ title, color, timeline: tl, mode, onClose, onComplete, chain }: Props) {
+export function Player({ title, color, timeline: tl, mode, onClose, onComplete, onLog, chain }: Props) {
   const { settings } = useData();
   const [status, setStatus] = useState<Status>('loading');
   const [segI, setSegI] = useState(-1);
@@ -44,20 +70,40 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
   const lastPrompt = useRef('');
   const wake = useRef<{ release: () => Promise<void> } | null>(null);
   const silent = !settings.cues && !settings.bed;
+  const statusRef = useRef<Status>('loading');
+  statusRef.current = status;
+  const finished = useRef(false);
+  const finishRef = useRef<() => void>(() => {});
+  const guided = settings.voice && mode !== 'breathe';
+  const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Render the whole session to audio up front so it keeps playing with the screen locked.
   useEffect(() => {
     let cancelled = false;
-    const id = setTimeout(() => {
+    const id = setTimeout(async () => {
       if (silent) {
         setStatus('ready');
         return;
       }
-      const wav = encodeWav(renderSession(tl, { bed: settings.bed, cues: settings.cues }));
+      const wav = await renderWav(tl, { bed: settings.bed, cues: settings.cues });
       if (cancelled) return;
       urlRef.current = URL.createObjectURL(wav);
       const a = new Audio(urlRef.current);
       a.preload = 'auto';
+      a.addEventListener('ended', () => finishRef.current());
+      a.addEventListener('pause', () => {
+        // a phone call, Siri or the lock-screen control paused us
+        if (!a.ended && statusRef.current === 'playing') {
+          setStatus('paused');
+          setMediaState('paused');
+        }
+      });
+      a.addEventListener('play', () => {
+        if (statusRef.current === 'paused') {
+          setStatus('playing');
+          setMediaState('playing');
+        }
+      });
       audioRef.current = a;
       setStatus('ready');
     }, 30);
@@ -75,6 +121,14 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function setMediaState(st: 'playing' | 'paused' | 'none') {
+    try {
+      if (navigator.mediaSession) navigator.mediaSession.playbackState = st;
+    } catch {
+      /* optional */
+    }
+  }
 
   const now = () => {
     const a = audioRef.current;
@@ -94,7 +148,10 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
       }
       const { index, seg, progress } = segmentAt(tl, t);
       const size = mode === 'sit' ? 0.55 + 0.05 * Math.sin((t * 2 * Math.PI) / 11) : mode === 'table' ? (seg.kind === 'hold' ? 0.5 : 0.5 + 0.1 * Math.sin((t * 2 * Math.PI) / 8)) : sizeAt(tl, t);
-      if (orbRef.current) orbRef.current.style.transform = `scale(${size.toFixed(4)})`;
+      if (orbRef.current) {
+        if (calm) orbRef.current.style.opacity = (0.35 + 0.65 * size).toFixed(3);
+        else orbRef.current.style.transform = `scale(${size.toFixed(4)})`;
+      }
       if (ringRef.current) {
         const frac = mode === 'table' ? progress : t / tl.total;
         ringRef.current.style.strokeDashoffset = String(100 - frac * 100);
@@ -122,6 +179,7 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
   }, [status]);
 
   async function play() {
+    if (settings.voice) primeSpeech();
     const a = audioRef.current;
     if (a) {
       try {
@@ -132,6 +190,7 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
     }
     clock.current.startedAt = performance.now();
     setStatus('playing');
+    setMediaState('playing');
     try {
       const ms = navigator.mediaSession;
       if (ms) {
@@ -144,16 +203,18 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
     }
     try {
       const wl = (navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock;
-      if (wl && !wake.current) wake.current = await wl.request('screen');
+      // Only voice-guided sessions need the screen awake; everything else is in the audio.
+      if (guided && wl && !wake.current) wake.current = await wl.request('screen');
     } catch {
       /* the audio keeps going even if the screen sleeps */
     }
   }
 
   function pause() {
-    audioRef.current?.pause();
     clock.current.base = now();
     setStatus('paused');
+    setMediaState('paused');
+    audioRef.current?.pause();
     try {
       window.speechSynthesis?.cancel();
     } catch {
@@ -162,15 +223,27 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
   }
 
   function finish() {
-    audioRef.current?.pause();
+    if (finished.current) return;
+    finished.current = true;
+    // let the closing bell ring out: the audio has a few seconds of tail
     void wake.current?.release().catch(() => {});
     wake.current = null;
     setEyes(false);
+    setMediaState('none');
+    onLog?.({ early: earlyRef.current.size, secs: Math.round(tl.total), complete: true });
     if (chain) {
+      audioRef.current?.pause();
       onComplete({ early: earlyRef.current.size });
       return;
     }
     setStatus('done');
+  }
+  finishRef.current = finish;
+
+  function endEarly() {
+    const t = Math.floor(now());
+    if (!finished.current && t >= 60 && !chain) onLog?.({ early: earlyRef.current.size, secs: t, complete: false });
+    onClose();
   }
 
   const seg = segI >= 0 ? tl.segments[segI] : tl.segments[0];
@@ -180,18 +253,20 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
 
   if (status === 'done') {
     return (
-      <div className="player" style={{ background: color }}>
+      <Layer>
+      <div className="player end" style={{ background: color }}>
         <div className="player-top"><span /><button className="x" onClick={() => onComplete({ feel, early: early.size })} aria-label="Close">×</button></div>
         <div className="stage" style={{ alignContent: 'center', gap: 22 }}>
-          <h1 style={{ fontSize: 40 }}>Well done.</h1>
+          <h1 style={{ fontSize: 40 }}>Nicely done.</h1>
+          <p style={{ fontSize: 18, opacity: 0.92 }}>Take one more breath here.</p>
           <p style={{ fontSize: 18, opacity: 0.92, maxWidth: '30ch' }}>
-            {mode === 'table' ? `${holds} holds complete${early.size ? `, ${early.size} ended early. That is useful data, not failure.` : '.'} No more holds today.` : `${Math.round(tl.total / 60)} minutes of ${title.toLowerCase()}.`}
+            {mode === 'table' ? `${holds} holds complete${early.size ? `, ${early.size} ended early. That is useful data, not failure.` : '.'} No more holds today.` : `${plural(Math.max(1, Math.round(tl.total / 60)), 'minute')} of ${title}.`}
           </p>
           <div style={{ width: 'min(100%, 360px)', display: 'grid', gap: 10 }}>
             <p style={{ fontWeight: 600 }}>How do you feel?</p>
             <div className="rating" role="group" aria-label="How do you feel">
               {['Tense', 'Meh', 'Okay', 'Calm', 'Clear'].map((l, i) => (
-                <button key={l} aria-pressed={feel === i + 1} onClick={() => setFeel(i + 1)} style={{ fontSize: 13, background: feel === i + 1 ? '#fff' : 'rgba(255,255,255,.15)', color: feel === i + 1 ? '#1d2231' : '#fff', borderColor: 'rgba(255,255,255,.4)' }}>
+                <button key={l} aria-pressed={feel === i + 1} onClick={() => setFeel(i + 1)} style={{ fontSize: 15, background: feel === i + 1 ? '#fff' : 'rgba(255,255,255,.15)', color: feel === i + 1 ? '#1d2231' : '#fff', borderColor: 'rgba(255,255,255,.4)' }}>
                   {l}
                 </button>
               ))}
@@ -199,10 +274,11 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
           </div>
         </div>
         <div className="controls">
-          <p style={{ opacity: 0.85 }}>Now put the phone down and carry this with you.</p>
+          <p style={{ opacity: 0.85 }}>That’s it. Close Qi Yi and carry this with you.</p>
           <button className="btn white block" style={{ maxWidth: 360 }} onClick={() => onComplete({ feel, early: early.size })}>Done</button>
         </div>
       </div>
+      </Layer>
     );
   }
 
@@ -210,13 +286,14 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
   const label = status === 'loading' ? 'Preparing' : status === 'ready' ? 'Ready' : status === 'paused' ? 'Paused' : mode === 'sit' ? '' : seg.label;
 
   return (
-    <div className="player" style={{ background: mode === 'table' && seg.kind === 'hold' && status === 'playing' ? '#0f1a33' : color }}>
+    <Layer>
+    <div className="player" role="dialog" aria-modal="true" aria-label={title} style={{ background: mode === 'table' && seg.kind === 'hold' && status === 'playing' ? '#0f1a33' : color }}>
       <div className="player-top">
         <button className="btn light" style={{ minHeight: 44, padding: '8px 14px', fontSize: 15 }} onClick={() => setEyes(true)} disabled={status !== 'playing'} aria-label="Eyes closed mode: darken the screen">
           <Icon.eye /> Eyes closed
         </button>
         <span className="display" style={{ fontSize: 17, opacity: 0.95 }}>{title}</span>
-        <button className="x" onClick={onClose} aria-label="End session">×</button>
+        <button className="x" onClick={endEarly} aria-label="End session">×</button>
       </div>
 
       <div className="stage">
@@ -226,20 +303,20 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
               <circle cx="50" cy="50" r="48" fill="none" stroke="rgba(255,255,255,.22)" strokeWidth="1.2" />
               <circle ref={ringRef} cx="50" cy="50" r="48" fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" pathLength={100} strokeDasharray="100" strokeDashoffset="100" />
             </svg>
-            <div className="orb" ref={orbRef} style={{ transform: 'scale(.45)' }} />
+            <div className="orb" ref={orbRef} style={{ transform: calm ? 'scale(.8)' : 'scale(.45)' }} />
             <div style={{ position: 'relative', display: 'grid', gap: 2 }}>
               <span className="phase" aria-live="polite">{label}</span>
               {showCount && status === 'playing' && <span className="count" style={{ color: '#1d2231' }}>{mode === 'table' ? fmt(segLeft) : segLeft}</span>}
             </div>
           </div>
-          {mode === 'sit' && <p className="prompt" aria-live="polite">{status === 'ready' ? 'Find a comfortable seat. Press play, then close your eyes.' : prompt}</p>}
+          {mode === 'sit' && <p className="prompt" aria-live="polite">{status === 'ready' ? (guided ? 'Press play, turn your phone face down and close your eyes.' : 'Press play, lock your phone and close your eyes. Bells will guide you.') : prompt}</p>}
           {mode === 'table' && status === 'playing' && (
             <div className="table-info" style={{ marginTop: 22, display: 'grid', gap: 6 }}>
               <p className="display" style={{ fontSize: 20 }}>Round {seg.round ?? holds} of {holds}</p>
               <p style={{ opacity: 0.85 }}>{seg.kind === 'hold' ? 'Stay loose. Stop whenever you need to.' : nextHold ? `Next hold ${fmt(nextHold.end - nextHold.start)}` : 'Recovery breaths. You are done.'}</p>
             </div>
           )}
-          {mode === 'breathe' && status === 'ready' && <p className="hint" style={{ marginTop: 24, opacity: 0.9, maxWidth: '30ch' }}>Follow the circle. Grow with it as you breathe in, soften as it shrinks.</p>}
+          {mode === 'breathe' && status === 'ready' && <p className="hint" style={{ marginTop: 24, opacity: 0.9, maxWidth: '30ch' }}>Follow the circle, or press play and lock your phone: the sound rises as you breathe in and falls as you breathe out.</p>}
         </div>
       </div>
 
@@ -262,5 +339,6 @@ export function Player({ title, color, timeline: tl, mode, onClose, onComplete, 
         </div>
       )}
     </div>
+    </Layer>
   );
 }

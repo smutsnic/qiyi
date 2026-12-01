@@ -3,13 +3,23 @@ import { Chips } from '../components/Sheet';
 import { QUOTES, TALKS } from '../content/words';
 import { update, useData } from '../lib/store';
 
-function ytLink(url: string, at?: string): string | null {
+/** "90", "1:30" or "1:02:03" to seconds; anything else is null. */
+export function parseStamp(at: string): number | null {
+  if (!/^\d{1,5}(:\d{1,2}){0,2}$/.test(at.trim())) return null;
+  const parts = at.trim().split(':').map(Number);
+  if (parts.length > 1 && parts.slice(1).some((n) => n > 59)) return null;
+  return parts.reduce((a, n) => a * 60 + n, 0);
+}
+
+export function ytLink(url: string, at?: string): string | null {
   try {
     const u = new URL(url);
     if (!/(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(u.hostname)) return null;
+    u.hash = '';
     if (at) {
-      const parts = at.split(':').map(Number);
-      if (parts.length && parts.every((n) => !Number.isNaN(n))) u.searchParams.set('t', parts.reduce((a, n) => a * 60 + n, 0) + 's');
+      const secs = parseStamp(at);
+      if (secs === null) return null;
+      u.searchParams.set('t', secs + 's');
     }
     return u.href;
   } catch {
@@ -70,6 +80,7 @@ export function Library() {
             onSubmit={(e) => {
               e.preventDefault();
               let link: string | undefined;
+              if (form.at.trim() && parseStamp(form.at) === null) return setMsg('Write the time like 12:34 or 1:02:03.');
               if (form.url.trim()) {
                 const l = ytLink(form.url.trim(), form.at.trim());
                 if (!l) return setMsg('That is not a YouTube link.');

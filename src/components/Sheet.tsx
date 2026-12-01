@@ -1,19 +1,40 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Layer } from './Layer';
 import { Art } from './Art';
 
 export function Sheet({ onClose, color, art, title, kicker, children }: { onClose: () => void; color: string; art: Parameters<typeof Art>[0]['kind']; title: string; kicker?: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const back = document.activeElement as HTMLElement | null;
+    ref.current?.focus();
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'Tab' && ref.current) {
+        const f = [...ref.current.querySelectorAll<HTMLElement>('button:not([disabled]), input, a[href], textarea, summary')];
+        if (!f.length) return;
+        const first = f[0];
+        const last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
     window.addEventListener('keydown', k);
     document.body.style.overflow = 'hidden';
     return () => {
       window.removeEventListener('keydown', k);
       document.body.style.overflow = '';
+      back?.focus?.();
     };
   }, [onClose]);
   return (
+    <Layer>
     <div className="sheet-bg" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div className="sheet" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-hero">
           <Art kind={art} color={color} />
           <button className="x" onClick={onClose} aria-label="Close">×</button>
@@ -23,6 +44,7 @@ export function Sheet({ onClose, color, art, title, kicker, children }: { onClos
         <div className="sheet-body">{children}</div>
       </div>
     </div>
+    </Layer>
   );
 }
 

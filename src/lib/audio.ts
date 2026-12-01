@@ -4,7 +4,7 @@ import type { Timeline } from './timeline';
 // An <audio> element keeps playing when the screen is locked, so the whole
 // practice can be done with the phone face down and eyes closed.
 
-export const SR = 8000;
+export const SR = 11025;
 
 function rng(seed: number) {
   let s = seed;
@@ -23,6 +23,7 @@ function addChime(buf: Float32Array, at: number, freq: number, amp: number, deca
   const start = Math.floor(at * SR);
   const len = Math.min(buf.length - start, Math.floor(decay * 2.5 * SR));
   for (const [m, g] of partials) {
+    if (freq * m > SR * 0.45) continue; // would alias
     const w = (2 * Math.PI * freq * m) / SR;
     const d = decay / Math.sqrt(m);
     for (let i = 0; i < len; i++) {
@@ -148,6 +149,17 @@ export function liveChime(freq: number, amp = 0.2, decay = 1.6) {
     gn.connect(a.destination);
     o.start(t);
     o.stop(t + decay + 0.1);
+  }
+}
+
+/** iOS only lets speech start from a tap; call this inside the Play handler. */
+export function primeSpeech() {
+  try {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    window.speechSynthesis.speak(u);
+  } catch {
+    /* ignore */
   }
 }
 

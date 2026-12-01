@@ -34,6 +34,10 @@ export interface FlowLog {
   date: string;
   rating: number;
   note?: string;
+  stretch?: 'easy' | 'right' | 'hard';
+  timeless?: boolean;
+  /** practices done earlier that day, so we can learn what helps */
+  before?: string[];
 }
 
 export interface Data {
@@ -70,12 +74,38 @@ export const fresh = (): Data => ({
   safetyAck: null,
 });
 
+const arr = <T,>(x: unknown, ok: (v: any) => boolean): T[] => (Array.isArray(x) ? (x.filter(ok) as T[]) : []);
+const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
+/** Repairs anything malformed so a bad save or backup can never blank the app. */
+export function sanitize(input: unknown): Data {
+  const f = fresh();
+  if (!input || typeof input !== 'object') return f;
+  const d = input as Record<string, any>;
+  const st = d.settings && typeof d.settings === 'object' ? d.settings : {};
+  const bool = (v: unknown, dflt: boolean) => (typeof v === 'boolean' ? v : dflt);
+  return {
+    v: 1,
+    onboarded: d.onboarded === true,
+    name: typeof d.name === 'string' ? d.name.slice(0, 40) : '',
+    goals: arr<Goal>(d.goals, (g) => ['hold', 'flow', 'screen', 'calm', 'create'].includes(g)),
+    when: arr<When>(d.when, (w) => ['morning', 'surf', 'evening'].includes(w)),
+    settings: { cues: bool(st.cues, true), bed: bool(st.bed, true), voice: bool(st.voice, true), haptics: bool(st.haptics, true) },
+    sessions: arr<SessionLog>(d.sessions, (x) => x && isDate(x.date) && num(x.secs) && typeof x.ref === 'string'),
+    pbs: arr<PbLog>(d.pbs, (x) => x && isDate(x.date) && num(x.secs) && x.secs > 0),
+    tables: arr<TableLog>(d.tables, (x) => x && isDate(x.date) && (x.table === 'co2' || x.table === 'o2') && num(x.pb)),
+    snippets: arr<Snippet>(d.snippets, (x) => x && typeof x.text === 'string' && typeof x.who === 'string' && typeof x.id === 'string'),
+    intentions: d.intentions && typeof d.intentions === 'object' && !Array.isArray(d.intentions) ? Object.fromEntries(Object.entries(d.intentions).filter(([k, v]) => isDate(k) && typeof v === 'string')) as Record<string, string> : {},
+    flow: arr<FlowLog>(d.flow, (x) => x && isDate(x.date) && num(x.rating) && x.rating >= 1 && x.rating <= 5),
+    safetyAck: isDate(d.safetyAck) ? d.safetyAck : null,
+  };
+}
+
 function load(): Data {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return fresh();
-    const d = JSON.parse(raw);
-    return { ...fresh(), ...d, settings: { ...fresh().settings, ...(d.settings || {}) } };
+    return raw ? sanitize(JSON.parse(raw)) : fresh();
   } catch {
     return fresh();
   }
@@ -95,8 +125,8 @@ export function update(fn: (d: Data) => Data | void) {
   subs.forEach((s) => s());
 }
 
-export function replaceAll(d: Data) {
-  update(() => ({ ...fresh(), ...d }));
+export function replaceAll(d: unknown) {
+  update(() => sanitize(d));
 }
 
 export const getData = () => data;
@@ -135,3 +165,24 @@ export function logSession(s: Omit<SessionLog, 'date' | 'at'>) {
 }
 
 export const currentPb = (d: Data) => (d.pbs.length ? Math.max(...d.pbs.map((p) => p.secs)) : 0);
+
+export function setLastFeel(feel: number) {
+  update((d) => {
+    const last = d.sessions[d.sessions.length - 1];
+    if (last) last.feel = feel;
+  });
+}
+
+/** Days practised in the last 7 days, including today. Kinder than a streak. */
+export function daysThisWeek(dates: string[], today = dayKey()): number {
+  const set = new Set(dates);
+  const d = new Date(today + 'T12:00:00');
+  let n = 0;
+  for (let i = 0; i < 7; i++) {
+    if (set.has(dayKey(d))) n++;
+    d.setDate(d.getDate() - 1);
+  }
+  return n;
+}
+
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

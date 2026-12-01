@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { Component, useEffect, useState, type ReactNode } from 'react';
 import { Icon } from './components/Icons';
-import { useData } from './lib/store';
+import { dayKey, fresh, replaceAll, useData } from './lib/store';
 import { Hold } from './screens/Hold';
 import { Library } from './screens/Library';
 import { Me } from './screens/Me';
@@ -22,8 +22,37 @@ const fromHash = (): Tab => {
   return ALL.includes(h) ? h : 'today';
 };
 
+export class Boundary extends Component<{ children: ReactNode }, { err: boolean }> {
+  state = { err: false };
+  static getDerivedStateFromError() {
+    return { err: true };
+  }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <main className="screen" style={{ alignContent: 'center', minHeight: '100svh' }}>
+        <h1>Something went wrong</h1>
+        <p className="sub">Your practice data may be damaged. Try reloading first.</p>
+        <button className="btn" onClick={() => location.reload()}>Reload</button>
+        <button className="btn ghost" onClick={() => { replaceAll(fresh()); location.reload(); }}>Start fresh</button>
+      </main>
+    );
+  }
+}
+
 export default function App() {
   const d = useData();
+  const [, setDay] = useState(dayKey());
+  useEffect(() => {
+    // re-render when the app comes back or the day rolls over, so Today is never yesterday
+    const tick = () => setDay(dayKey());
+    const id = setInterval(tick, 60_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
   const [tab, setTab] = useState<Tab>(fromHash);
   const [launch, setLaunch] = useState<Launch | null>(null);
 
@@ -42,7 +71,7 @@ export default function App() {
 
   return (
     <div className="app">
-      {tab === 'today' && <Today onLaunch={setLaunch} onTab={go} />}
+      {tab === 'today' && <Today key={dayKey()} onLaunch={setLaunch} onTab={go} />}
       {tab === 'breathe' && <Breathe onLaunch={setLaunch} />}
       {tab === 'hold' && <Hold />}
       {tab === 'sit' && <SitScreen onLaunch={setLaunch} />}

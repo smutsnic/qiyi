@@ -4,7 +4,7 @@ import { Player } from '../components/Player';
 import { Chips, Sheet } from '../components/Sheet';
 import { PATTERNS, breathTimeline, type Pattern } from '../lib/breath';
 import { SITS, sitTimeline, type Sit } from '../content/sits';
-import { logSession } from '../lib/store';
+import { logSession, setLastFeel } from '../lib/store';
 
 export type Launch = { kind: 'breathe'; id: string; mins: number } | { kind: 'sit'; id: string; mins: number };
 
@@ -18,8 +18,9 @@ export function SessionRunner({ launch, onDone }: { launch: Launch; onDone: () =
         mode="breathe"
         timeline={breathTimeline(p, launch.mins)}
         onClose={onDone}
+        onLog={({ secs }) => logSession({ kind: 'breathe', ref: p.id, secs })}
         onComplete={({ feel }) => {
-          logSession({ kind: 'breathe', ref: p.id, secs: breathTimeline(p, launch.mins).total, feel });
+          if (feel) setLastFeel(feel);
           onDone();
         }}
       />
@@ -33,8 +34,9 @@ export function SessionRunner({ launch, onDone }: { launch: Launch; onDone: () =
       mode="sit"
       timeline={sitTimeline(s, launch.mins)}
       onClose={onDone}
+      onLog={({ secs }) => logSession({ kind: 'sit', ref: s.id, secs })}
       onComplete={({ feel }) => {
-        logSession({ kind: 'sit', ref: s.id, secs: launch.mins * 60, feel });
+        if (feel) setLastFeel(feel);
         onDone();
       }}
     />
@@ -48,12 +50,12 @@ function DetailSheet({ item, kind, onClose, onStart }: { item: Pattern | Sit; ki
   const [mins, setMins] = useState(kind === 'breathe' ? p.defaultMins : s.mins[0]);
   return (
     <Sheet onClose={onClose} color={item.color} art={item.art} title={item.name} kicker={kind === 'breathe' ? `${p.tag} · ${p.rhythm}` : s.tag}>
-      <p>{kind === 'breathe' ? p.why : s.why}</p>
-      {kind === 'breathe' && <p className="sub">{p.how}</p>}
       <div className="stack" style={{ gap: 8 }}>
         <span className="small" style={{ fontWeight: 600 }}>Length</span>
         <Chips label="Length" items={options.map((m) => ({ v: m, t: `${m} min` }))} value={mins} onChange={setMins} />
       </div>
+      <p>{kind === 'breathe' ? p.why : s.why}</p>
+      {kind === 'breathe' && <p className="sub">{p.how}</p>}
       <p className="small">Plays as sound, so you can lock your phone or turn it face down.</p>
       <div className="sheet-cta"><button className="btn block" onClick={() => onStart(mins)}>Begin · {mins} min</button></div>
     </Sheet>

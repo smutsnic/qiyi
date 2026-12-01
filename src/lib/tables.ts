@@ -5,14 +5,19 @@ export interface Round {
   hold: number;
 }
 
-const r5 = (s: number) => Math.round(s / 5) * 5;
+/** Round to 5 s for comfortable numbers, but never round a short hold up past its target. */
+const r5 = (s: number) => (s >= 20 ? Math.floor(s / 5) * 5 : Math.max(5, Math.floor(s)));
+
+/** Tables need a meaningful baseline; very long holds belong with a coach. */
+export const MIN_PB = 30;
+export const MAX_HOLD = 240;
 
 /**
  * CO2 table: the hold stays the same while the rest between holds shrinks.
  * Trains tolerance to the urge to breathe. Hold is half of your personal best.
  */
 export function co2Table(pb: number): Round[] {
-  const hold = Math.max(15, r5(pb * 0.5));
+  const hold = Math.min(MAX_HOLD * 0.75, r5(pb * 0.5));
   return Array.from({ length: 8 }, (_, i) => ({ rest: Math.max(15, 120 - i * 15), hold }));
 }
 
@@ -23,7 +28,7 @@ export function co2Table(pb: number): Round[] {
 export function o2Table(pb: number): Round[] {
   const lo = pb * 0.5;
   const hi = pb * 0.8;
-  return Array.from({ length: 8 }, (_, i) => ({ rest: 120, hold: Math.max(15, r5(lo + ((hi - lo) * i) / 7)) }));
+  return Array.from({ length: 8 }, (_, i) => ({ rest: 120, hold: Math.min(MAX_HOLD, r5(lo + ((hi - lo) * i) / 7)) }));
 }
 
 export const RECOVERY_SECS = 60;
@@ -34,11 +39,11 @@ export function tableTimeline(rounds: Round[]): Timeline {
   let t = 0;
   rounds.forEach((r, i) => {
     const n = i + 1;
-    segments.push({ kind: 'rest', label: 'Breathe', start: t, end: t + r.rest, size: 0.62, round: n, speak: i === 0 ? 'Relaxed breathing. Round one begins soon.' : 'Breathe. Recovery breaths.' });
+    segments.push({ kind: 'rest', label: 'Breathe', start: t, end: t + r.rest, size: 0.62, round: n, speak: i === 0 ? 'Relaxed breathing. Exhale longer than you inhale.' : 'Breathe. Three recovery breaths, then relax.' });
     if (r.rest >= 20) ticks.push({ at: t + r.rest - 10, kind: 'tick' });
     for (const k of [3, 2, 1]) ticks.push({ at: t + r.rest - k, kind: 'pip' });
     t += r.rest;
-    segments.push({ kind: 'hold', label: 'Hold', start: t, end: t + r.hold, size: 0.62, round: n, speak: `Round ${n}. Hold.` });
+    segments.push({ kind: 'hold', label: 'Hold', start: t, end: t + r.hold, size: 0.62, round: n, speak: `Round ${n}. Full relaxed breath. Hold.` });
     for (let s = 30; s < r.hold; s += 30) ticks.push({ at: t + s, kind: 'tick' });
     t += r.hold;
   });

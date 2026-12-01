@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { currentPb, dayKey, fresh, replaceAll, streak, update, useData, type Data } from '../lib/store';
+import { currentPb, dayKey, daysThisWeek, fresh, replaceAll, update, useData, type Data } from '../lib/store';
 import { fmt } from '../lib/tables';
 import { canInstall, install, isIos, isStandalone } from '../lib/install';
 
@@ -8,6 +8,7 @@ export function Me({ onBack }: { onBack: () => void }) {
   const today = dayKey();
   const [confirmReset, setConfirmReset] = useState(false);
   const [msg, setMsg] = useState('');
+  const [pending, setPending] = useState<unknown>(null);
   const file = useRef<HTMLInputElement>(null);
   const days = new Set(d.sessions.map((s) => s.date));
   const weekAgo = Date.now() - 7 * 864e5;
@@ -28,14 +29,14 @@ export function Me({ onBack }: { onBack: () => void }) {
 
       <section className="card stack">
         <div className="stats">
-          <div className="stat"><b>{streak([...days], today)}</b><span className="small">day streak</span></div>
+          <div className="stat"><b>{daysThisWeek([...days], today)}<span style={{ fontSize: 18, color: 'var(--muted)' }}>/7</span></b><span className="small">days this week</span></div>
           <div className="stat"><b>{weekMins}</b><span className="small">min this week</span></div>
           <div className="stat"><b>{pb ? fmt(pb) : '—'}</b><span className="small">best hold</span></div>
         </div>
         <div className="days" aria-label="Last 14 days">
           {last14.map((k) => <div key={k} className={`day${days.has(k) ? ' on' : ''}${k === today ? ' today' : ''}`} title={k} />)}
         </div>
-        <p className="small">A filled circle is any finished practice. Short and daily beats long and rare.</p>
+        <p className="small">A filled circle is any practice. Missed days are fine; coming back is the practice.</p>
       </section>
 
       {flows.length > 0 && (
@@ -75,14 +76,18 @@ export function Me({ onBack }: { onBack: () => void }) {
         <h3>Your data</h3>
         <p className="sub">Everything stays on this phone. Nothing is sent anywhere. Back it up to move to a new phone.</p>
         <div className="row">
-          <a className="btn ghost" href="#me" onClick={(e) => { const a = e.currentTarget; a.href = exportUrl(); a.download = `qiyi-backup-${today}.json`; setTimeout(() => { a.removeAttribute('download'); a.href = '#me'; }, 500); }}>Back up</a>
+          <a className="btn ghost" href="#me" onClick={(e) => { const a = e.currentTarget; const url = exportUrl(); a.href = url; a.download = `qiyi-backup-${today}.json`; setTimeout(() => { URL.revokeObjectURL(url); a.removeAttribute('download'); a.href = '#me'; }, 1000); }}>Back up</a>
           <button className="btn ghost" onClick={() => file.current?.click()}>Restore</button>
           <input ref={file} type="file" accept="application/json" hidden onChange={async (e) => {
             const f = e.target.files?.[0];
             if (!f) return;
-            try { const j = JSON.parse(await f.text()); if (j.v !== 1) throw new Error(); replaceAll(j); setMsg('Restored.'); } catch { setMsg('That file is not a Qi Yi backup.'); }
+            e.target.value = '';
+            try { const j = JSON.parse(await f.text()); if (j?.v !== 1) throw new Error(); setPending(j); setMsg(''); } catch { setMsg('That file is not a Qi Yi backup.'); }
           }} />
         </div>
+        {pending !== null && (
+          <div className="warn"><p>Replace everything on this phone with the backup? Your current data will be lost.</p><div className="row"><button className="btn" onClick={() => { replaceAll(pending); setPending(null); setMsg('Restored.'); }}>Replace</button><button className="btn ghost" onClick={() => setPending(null)}>Cancel</button></div></div>
+        )}
         {msg && <p className="small" role="status">{msg}</p>}
         {!confirmReset ? (
           <button className="btn ghost" style={{ color: 'var(--danger)' }} onClick={() => setConfirmReset(true)}>Erase everything</button>

@@ -2,17 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { Art } from '../components/Art';
 import { Player } from '../components/Player';
 import { Sheet } from '../components/Sheet';
+import { Layer } from '../components/Layer';
 import { PATTERNS, breathTimeline } from '../lib/breath';
 import { buzz, liveChime, liveCtx } from '../lib/audio';
-import { co2Table, fmt, o2Table, suggestTable, tableMins, tableTimeline, type Round } from '../lib/tables';
-import { currentPb, dayKey, logSession, update, useData } from '../lib/store';
+import { MIN_PB, co2Table, fmt, o2Table, suggestTable, tableMins, tableTimeline, type Round } from '../lib/tables';
+import { currentPb, dayKey, logSession, setLastFeel, update, useData } from '../lib/store';
 
 const RULES = [
-  'Only on dry land, sitting or lying down, somewhere you cannot fall or hit your head.',
+  'Only on dry land, sitting or lying down, somewhere you cannot fall or hit your head. Lie down for personal-best tests.',
   'Never in or near water: not in the bath, pool or ocean, and never while driving.',
   'No hyperventilating or fast, deep breathing before a hold. It hides your warning signs and is a leading cause of shallow-water blackout.',
   'Stop at tingling, dizziness, tunnel vision or confusion. The strong urge to breathe is normal; those signs are not.',
-  'One table a day at most, and not every day. Alternate CO2 and O2.',
+  'One table a day at most, and not every day. Alternate CO2 and O2. Never right before surfing, driving or diving; rest at least 30 minutes after.',
+  'Ideally train with someone nearby who knows what you are doing and how to help if you black out.',
   'If you have a heart condition, epilepsy, high blood pressure, are pregnant or are unsure, ask your doctor first.',
 ];
 
@@ -21,6 +23,10 @@ export function SafetyBriefing({ onAccept }: { onAccept: () => void }) {
   const all = ticks.every(Boolean);
   return (
     <div className="stack" style={{ gap: 18 }}>
+      <div className="card stack">
+        <h3>What this gives you</h3>
+        <p className="sub">Calmer, longer breath holds. Seated tables train your body to tolerate rising CO2 and lower oxygen, and your mind to stay loose through the urge to breathe: the skill that matters in a hold-down.</p>
+      </div>
       <div className="warn">
         <h3>Breath-hold training can kill if done wrong</h3>
         <p>Blackout during a hold comes with no warning. On land it is a fall. In water it is drowning. Qi Yi trains your tolerance on land so you are calmer in the water. It does not replace in-person training.</p>
@@ -46,7 +52,7 @@ export function SafetyBriefing({ onAccept }: { onAccept: () => void }) {
 }
 
 function PreCheck({ onGo, onCancel, title }: { onGo: () => void; onCancel: () => void; title: string }) {
-  const items = ['I am on dry land, sitting or lying down', 'I am not in or near water, and not driving', 'I will breathe calmly, never hyperventilate'];
+  const items = ['I am on dry land, sitting or lying down', 'I am not in or near water, not driving, and not about to surf or dive', 'I will breathe calmly, never hyperventilate'];
   const [ok, setOk] = useState(items.map(() => false));
   return (
     <Sheet onClose={onCancel} color="var(--c-night)" art="ripple" title={title} kicker="Before you start">
@@ -64,7 +70,7 @@ function PreCheck({ onGo, onCancel, title }: { onGo: () => void; onCancel: () =>
   );
 }
 
-type PbStage = 'check' | 'breatheup' | 'hold' | 'recover' | 'result';
+type PbStage = 'check' | 'breatheup' | 'final' | 'hold' | 'recover' | 'result';
 
 function PbTest({ onClose }: { onClose: () => void }) {
   const d = useData();
@@ -115,21 +121,42 @@ function PbTest({ onClose }: { onClose: () => void }) {
         chain
         timeline={breathTimeline(p, 2)}
         onClose={onClose}
-        onComplete={() => {
-          liveCtx();
-          if (d.settings.cues) liveChime(165, 0.35, 2.2);
-          buzz([60, 60, 60]);
-          start.current = performance.now();
-          lastTick.current = 0;
-          setT(0);
-          setStage('hold');
-        }}
+        onComplete={() => setStage('final')}
       />
     );
   }
+  if (stage === 'final')
+    return (
+      <Layer>
+        <div className="player" style={{ background: 'var(--c-lilac)' }}>
+          <div className="player-top"><span /><span className="display" style={{ fontSize: 17 }}>Final breath</span><button className="x" onClick={onClose} aria-label="Cancel test">×</button></div>
+          <div className="stage" style={{ alignContent: 'center', gap: 16 }}>
+            <p style={{ fontSize: 22, maxWidth: '24ch', fontFamily: 'Outfit, sans-serif' }}>Breathe out gently. Then one full, relaxed breath in, belly then chest. No packing.</p>
+            <p style={{ opacity: 0.9, maxWidth: '30ch' }}>Tap Hold as you close your mouth. Lie back, eyes closed, and let everything go loose.</p>
+          </div>
+          <div className="controls">
+            <button
+              className="btn white block"
+              style={{ maxWidth: 360 }}
+              onClick={() => {
+                liveCtx();
+                if (d.settings.cues) liveChime(165, 0.35, 2.2);
+                buzz([60, 60, 60]);
+                start.current = performance.now();
+                lastTick.current = 0;
+                setT(0);
+                setStage('hold');
+              }}
+            >
+              Hold
+            </button>
+          </div>
+        </div>
+      </Layer>
+    );
   if (stage === 'hold')
     return (
-      <div className="player" style={{ background: '#0f1a33' }}>
+      <Layer><div className="player" style={{ background: '#0f1a33' }}>
         <div className="player-top"><span /><span className="display" style={{ fontSize: 17 }}>Personal-best hold</span><span style={{ width: 44 }} /></div>
         <button
           className="stage"
@@ -155,22 +182,23 @@ function PbTest({ onClose }: { onClose: () => void }) {
           </button>
           {prev > 0 && <span className="small" style={{ color: 'rgba(255,255,255,.75)' }}>Your best: {fmt(prev)}. No need to beat it today.</span>}
         </div>
-      </div>
+      </div></Layer>
     );
   if (stage === 'recover')
     return (
-      <div className="player" style={{ background: 'var(--c-teal)' }}>
+      <Layer><div className="player" style={{ background: 'var(--c-teal)' }}>
         <div className="player-top"><span /><span /><span /></div>
         <div className="stage" style={{ alignContent: 'center', gap: 16 }}>
           <h1>Recovery breaths</h1>
           <p style={{ fontSize: 19, maxWidth: '28ch' }}>Quick, full inhale. Hold it for a second with gentle pressure, then exhale. Three times. Stay seated.</p>
         </div>
         <div className="controls"><button className="btn white" onClick={() => setStage('result')}>I have recovered</button></div>
-      </div>
+      </div></Layer>
     );
 
   const isPb = result > prev;
   return (
+    <Layer>
     <div className="player" style={{ background: 'var(--c-teal)' }}>
       <div className="player-top"><span /><span /><span /></div>
       <div className="stage" style={{ alignContent: 'center', gap: 14 }}>
@@ -196,6 +224,7 @@ function PbTest({ onClose }: { onClose: () => void }) {
         <button className="btn light" onClick={onClose}>Discard</button>
       </div>
     </div>
+    </Layer>
   );
 }
 
@@ -222,7 +251,8 @@ const TABLES = {
 
 export function Hold() {
   const d = useData();
-  const pb = currentPb(d);
+  const best = currentPb(d);
+  const pb = best >= MIN_PB ? best : 0; // tables need a meaningful baseline
   const [open, setOpen] = useState<null | 'co2' | 'o2'>(null);
   const [check, setCheck] = useState<null | 'co2' | 'o2'>(null);
   const [run, setRun] = useState<null | { k: 'co2' | 'o2'; rounds: Round[] }>(null);
@@ -248,12 +278,13 @@ export function Hold() {
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div className="stat">
             <span className="small">Personal best</span>
-            <b style={{ fontSize: 44 }}>{pb ? fmt(pb) : '—'}</b>
+            <b style={{ fontSize: 44 }}>{best ? fmt(best) : '0:00'}</b>
           </div>
-          <button className="btn" onClick={() => setPbTest(true)} disabled={trainedToday}>{pb ? 'Retest' : 'Find your baseline'}</button>
+          <button className="btn" onClick={() => setPbTest(true)} disabled={trainedToday}>{best ? 'Retest' : 'Find your baseline'}</button>
         </div>
         {trainedToday && <p className="small">You have trained holds today. Your body adapts on rest days; come back tomorrow.</p>}
-        {!pb && !trainedToday && <p className="sub">One relaxed maximum hold, after a two-minute breathe-up. Your tables are built from it.</p>}
+        {!best && !trainedToday && <p className="sub">One relaxed maximum hold, after a two-minute breathe-up. Your tables are built from it.</p>}
+        {best > 0 && best < MIN_PB && <p className="sub">Tables start once a relaxed hold reaches {MIN_PB} seconds. Until then, practise Breathe-up and Balance daily and retest in a week. Comfort grows fast.</p>}
         <PbChart pbs={d.pbs} />
         {d.pbs.at(-1)?.contraction !== undefined && <p className="small">Last first contraction at {fmt(d.pbs.at(-1)!.contraction!)}.</p>}
       </section>
@@ -302,7 +333,7 @@ export function Hold() {
                   <tbody>{TABLES[open].make(pb).map((r, i) => <tr key={i}><td>{i + 1}</td><td>{fmt(r.rest)}</td><td>{fmt(r.hold)}</td></tr>)}</tbody>
                 </table>
               </div>
-              <p className="small">Built from your best of {fmt(pb)}. Holds are exhale-relaxed, not packed. If a hold feels wrong, breathe. That is always the right call.</p>
+              <p className="small">Built from your best of {fmt(pb)}. Before each hold, breathe out gently, then take one full, relaxed breath. No packing or forced extra gulps. If a hold feels wrong, breathe. That is always the right call.</p>
               <div className="sheet-cta"><button className="btn block" disabled={trainedToday} onClick={() => { setCheck(open); setOpen(null); }}>
                 {trainedToday ? 'Already trained today' : `Begin · ${tableMins(TABLES[open].make(pb))} min`}
               </button></div>
@@ -320,9 +351,12 @@ export function Hold() {
           mode="table"
           timeline={tableTimeline(run.rounds)}
           onClose={() => setRun(null)}
-          onComplete={({ feel, early }) => {
-            update((x) => void x.tables.push({ date: today, table: run.k, pb, completed: true, early }));
-            logSession({ kind: 'table', ref: run.k, secs: tableTimeline(run.rounds).total, feel });
+          onLog={({ early, secs, complete }) => {
+            update((x) => void x.tables.push({ date: today, table: run.k, pb, completed: complete, early }));
+            logSession({ kind: 'table', ref: run.k, secs });
+          }}
+          onComplete={({ feel }) => {
+            if (feel) setLastFeel(feel);
             setRun(null);
           }}
         />

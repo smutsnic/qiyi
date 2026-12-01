@@ -3,7 +3,7 @@ import { PATTERNS, breathTimeline, cycleSecs } from '../breath';
 import { co2Table, o2Table, tableTimeline, suggestTable, fmt } from '../tables';
 import { segmentAt, sizeAt } from '../timeline';
 import { renderSession, encodeWav, SR } from '../audio';
-import { streak } from '../store';
+import { streak, sanitize, daysThisWeek } from '../store';
 import { SITS, sitTimeline } from '../../content/sits';
 
 describe('breathing', () => {
@@ -42,14 +42,19 @@ describe('breath-hold tables', () => {
     expect(t.every((r) => r.rest === 120)).toBe(true);
     expect(t[0].hold).toBe(60);
     expect(t[7].hold).toBe(95);
+    expect(o2Table(150)[7].hold).toBe(120);
     expect(Math.max(...t.map((r) => r.hold))).toBeLessThanOrEqual(120 * 0.8);
     for (let i = 1; i < 8; i++) expect(t[i].hold).toBeGreaterThanOrEqual(t[i - 1].hold);
   });
-  it('never asks for a hold longer than 80% of PB, even for tiny PBs', () => {
-    for (const pb of [20, 31, 45, 200, 400]) {
-      for (const r of o2Table(pb)) expect(r.hold).toBeLessThanOrEqual(Math.max(15, pb * 0.8 + 2.5));
-      for (const r of co2Table(pb)) expect(r.hold).toBeLessThanOrEqual(Math.max(15, pb * 0.5 + 2.5));
+  it('never asks for more than 80% (O2) or 50% (CO2) of PB, at any PB', () => {
+    for (const pb of [5, 12, 20, 31, 45, 200, 400, 600]) {
+      for (const r of o2Table(pb)) expect(r.hold).toBeLessThanOrEqual(Math.max(5, pb * 0.8));
+      for (const r of co2Table(pb)) expect(r.hold).toBeLessThanOrEqual(Math.max(5, pb * 0.5));
     }
+  });
+  it('caps holds for very long personal bests', () => {
+    expect(Math.max(...o2Table(600).map((r) => r.hold))).toBeLessThanOrEqual(240);
+    expect(co2Table(600)[0].hold).toBeLessThanOrEqual(180);
   });
   it('timeline alternates rest and hold and ends with recovery', () => {
     const tl = tableTimeline(co2Table(120));
@@ -89,5 +94,21 @@ describe('streaks', () => {
     expect(streak(['2026-11-29', '2026-11-30'], '2026-12-01')).toBe(2);
     expect(streak(['2026-11-29', '2026-11-30', '2026-12-01'], '2026-12-01')).toBe(3);
     expect(streak(['2026-11-28'], '2026-12-01')).toBe(0);
+  });
+});
+
+describe('saved data', () => {
+  it('repairs malformed data instead of crashing', () => {
+    const d = sanitize({ v: 1, onboarded: true, sessions: 'x', pbs: null, settings: { voice: 'yes' }, intentions: [1], flow: [{ date: '2026-12-01', rating: 9 }] });
+    expect(d.onboarded).toBe(true);
+    expect(d.sessions).toEqual([]);
+    expect(d.pbs).toEqual([]);
+    expect(d.settings.voice).toBe(true);
+    expect(d.intentions).toEqual({});
+    expect(d.flow).toEqual([]);
+    expect(sanitize(null).onboarded).toBe(false);
+  });
+  it('counts days practised this week', () => {
+    expect(daysThisWeek(['2026-12-01', '2026-11-29', '2026-11-20'], '2026-12-01')).toBe(2);
   });
 });
