@@ -111,6 +111,13 @@ describe('saved data', () => {
     expect(d.flow).toEqual([]);
     expect(sanitize(null).onboarded).toBe(false);
   });
+  it('keeps snippet themes and reflections, dropping unknown themes', () => {
+    const old = sanitize({ snippets: [{ id: '1', text: 'a', who: 'b' }] }).snippets[0];
+    expect(old.themes).toEqual([]);
+    const s = sanitize({ snippets: [{ id: '1', text: 'a', who: 'b', themes: ['presence', 'nope'], note: 'felt this' }] }).snippets[0];
+    expect(s.themes).toEqual(['presence']);
+    expect(s.note).toBe('felt this');
+  });
   it('counts days practised this week', () => {
     expect(daysThisWeek(['2026-12-01', '2026-11-29', '2026-11-20'], '2026-12-01')).toBe(2);
   });
