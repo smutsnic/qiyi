@@ -56,7 +56,7 @@ export function Library() {
               </figure>
             ))}
           </div>
-          <p className="small">Short excerpts with their sources. Many quotes online are wrongly credited to Alan Watts, so only ones traceable to his books and talks are here.</p>
+          <p className="small">Short excerpts with their sources. Many quotes online are misattributed, so only ones traceable to a book, a recorded talk or the teacher’s own site are here.</p>
         </>
       )}
 
@@ -66,7 +66,7 @@ export function Library() {
           {TALKS.map((t) => (
             <div className="list-row" key={t.url}>
               <a href={t.url} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600, textDecorationColor: 'var(--accent)', textUnderlineOffset: 3 }}>{t.title}</a>
-              <span className="small" style={{ gridRow: '1 / 3', gridColumn: 2, whiteSpace: 'nowrap' }}>{t.who.split(' ').at(-1)}</span>
+              <span className="small" style={{ gridRow: '1 / 3', gridColumn: 2, whiteSpace: 'nowrap' }}>{t.short ?? t.who.split(' ').at(-1)}</span>
               <p className="small">{t.note}</p>
             </div>
           ))}
