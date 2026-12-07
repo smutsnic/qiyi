@@ -29,7 +29,16 @@ export interface Snippet {
   who: string;
   at?: string;
   link?: string;
+  themes?: Theme[];
+  /** your own reflection on the line */
+  note?: string;
 }
+export const THEMES = [
+  { v: 'presence', t: 'Presence' },
+  { v: 'letting-go', t: 'Letting go' },
+  { v: 'compassion', t: 'Compassion' },
+] as const;
+export type Theme = (typeof THEMES)[number]['v'];
 export interface FlowLog {
   date: string;
   rating: number;
@@ -95,7 +104,11 @@ export function sanitize(input: unknown): Data {
     sessions: arr<SessionLog>(d.sessions, (x) => x && isDate(x.date) && num(x.secs) && typeof x.ref === 'string'),
     pbs: arr<PbLog>(d.pbs, (x) => x && isDate(x.date) && num(x.secs) && x.secs > 0),
     tables: arr<TableLog>(d.tables, (x) => x && isDate(x.date) && (x.table === 'co2' || x.table === 'o2') && num(x.pb)),
-    snippets: arr<Snippet>(d.snippets, (x) => x && typeof x.text === 'string' && typeof x.who === 'string' && typeof x.id === 'string'),
+    snippets: arr<Snippet>(d.snippets, (x) => x && typeof x.text === 'string' && typeof x.who === 'string' && typeof x.id === 'string').map((x) => ({
+      ...x,
+      themes: arr<Theme>(x.themes, (t) => THEMES.some((th) => th.v === t)),
+      note: typeof x.note === 'string' ? x.note : undefined,
+    })),
     intentions: d.intentions && typeof d.intentions === 'object' && !Array.isArray(d.intentions) ? Object.fromEntries(Object.entries(d.intentions).filter(([k, v]) => isDate(k) && typeof v === 'string')) as Record<string, string> : {},
     flow: arr<FlowLog>(d.flow, (x) => x && isDate(x.date) && num(x.rating) && x.rating >= 1 && x.rating <= 5),
     safetyAck: isDate(d.safetyAck) ? d.safetyAck : null,
